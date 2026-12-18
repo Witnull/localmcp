@@ -1,0 +1,413 @@
+"use strict";
+
+const crypto = require("node:crypto");
+const { execFile, spawn } = require("node:child_process");
+const fs = require("node:fs");
+const http = require("node:http");
+const os = require("node:os");
+const path = require("node:path");
+const { promisify } = require("node:util");
+const { RuntimeManager } = require("./runtime-manager.cjs");
+
+const execFileAsync = promisify(execFile);
+
+const ROOT_DIR = path.resolve(__dirname, "..");
+const PKG_VERSION = (() => {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(ROOT_DIR, "package.json"), "utf8")).version || "0.2.11";
+  } catch {
+    return "0.2.11";
+  }
+})();
+
+function resolveDataDir() {
+  if (process.env.LOCALMCP_DATA_DIR) return path.resolve(process.env.LOCALMCP_DATA_DIR);
+  if (process.platform === "win32") {
+    const base = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
+    return path.join(base, "LocalMCP");
+  }
+  return path.join(os.homedir(), ".localmcp");
+}
+
+function isSafeExternalUrl(raw) {
+  try {
+    const u = new URL(String(raw || "").trim());
+    return u.protocol === "https:" || u.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
+async function copyToClipboard(text) {
+  const str = String(text ?? "");
+  if (process.platform === "win32") {
+    await new Promise((resolve, reject) => {
+      const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "Set-Clipboard -Value ([Console]::In.ReadToEnd())"], {
+        windowsHide: true,
+        stdio: ["pipe", "ignore", "pipe"],
+      });
+      let stderr = "";
+      child.stderr.on("data", (d) => { stderr += d; });
+      child.on("error", reject);
+      child.on("close", (code) => (code === 0 ? resolve() : reject(new Error(stderr || `clip exit ${code}`))));
+      child.stdin.end(str, "utf8");
+    });
+    return;
+  }
+  throw new Error("Clipboard copy is only supported on Windows in bridge mode.");
+}
+
+async function openExternalUrl(url) {
+  if (!isSafeExternalUrl(url)) throw new Error("Blocked unsafe URL");
+  if (process.platform === "win32") {
+    spawn("cmd.exe", ["/c", "start", "", url], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+  }
+}
+
+async function openLocalPath(targetPath) {
+  const resolved = path.resolve(String(targetPath || ""));
+  if (process.platform === "win32") {
+    spawn("explorer.exe", [resolved], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+  }
+}
+
+async function pickDirectoryDialog(title = "Select Folder") {
+  if (process.platform !== "win32") return { canceled: true, path: null };
+  const ps = [
+    "Add-Type -AssemblyName System.Windows.Forms;",
+    "$d = New-Object System.Windows.Forms.FolderBrowserDialog;",
+    `$d.Description = '${String(title).replace(/'/g, "''")}';`,
+    "$d.UseDescriptionForTitle = $true;",
+    "if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.SelectedPath }",
+  ].join(" ");
+  try {
+    const { stdout } = await execFileAsync("powershell.exe", ["-NoProfile", "-STA", "-Command", ps], {
+      windowsHide: false,
+      timeout: 120_000,
+    });
+    const picked = String(stdout || "").trim();
+    if (!picked) return { canceled: true, path: null };
+    return { canceled: false, path: picked };
+  } catch {
+    return { canceled: true, path: null };
+  }
+}
+
+async function applyWindowsStartup(enabled, silent) {
+  if (process.platform !== "win32") return;
+  const exePath = process.env.LOCALMCP_EXE_PATH || "";
+  if (!exePath || !fs.existsSync(exePath)) return;
+  const regKey = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+  if (enabled) {
+    const cmd = silent ? `"${exePath}" --silent` : `"${exePath}"`;
+    await execFileAsync("reg.exe", ["add", regKey, "/v", "LocalMCP", "/t", "REG_SZ", "/d", cmd, "/f"], { windowsHide: true }).catch(() => {});
+  } else {
+    await execFileAsync("reg.exe", ["delete", regKey, "/v", "LocalMCP", "/f"], { windowsHide: true }).catch(() => {});
+  }
+}
+
+function launchCleanUninstall({ exePath, dataDir, runtimeDir, purgeAllData }) {
+  if (process.platform !== "win32") return;
+  const psLines = [
+    "Start-Sleep -Milliseconds 900",
+    "Remove-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' -Name 'LocalMCP' -ErrorAction SilentlyContinue",
+    "Remove-Item -Path 'HKCU:\\Software\\Classes\\localmcp' -Recurse -Force -ErrorAction SilentlyContinue",
+  ];
+  if (runtimeDir) {
+    psLines.push(`Remove-Item -LiteralPath '${runtimeDir.replace(/'/g, "''")}' -Recurse -Force -ErrorAction SilentlyContinue`);
+  }
+  if (purgeAllData && dataDir) {
+    psLines.push(`Remove-Item -LiteralPath '${dataDir.replace(/'/g, "''")}' -Recurse -Force -ErrorAction SilentlyContinue`);
+  }
+  if (exePath && fs.existsSync(exePath)) {
+    psLines.push(`Remove-Item -LiteralPath '${exePath.replace(/'/g, "''")}' -Force -ErrorAction SilentlyContinue`);
+  }
+  const encoded = Buffer.from(psLines.join("\n"), "utf16le").toString("base64");
+  spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", encoded], {
+    detached: true,
+    stdio: "ignore",
+    windowsHide: true,
+  }).unref();
+}
+
+async function startBridge() {
+  const dataDir = resolveDataDir();
+  fs.mkdirSync(dataDir, { recursive: true });
+  const token = process.env.LOCALMCP_BRIDGE_TOKEN || crypto.randomBytes(24).toString("hex");
+  const requestedPort = Number(process.env.LOCALMCP_BRIDGE_PORT || 0);
+
+  const binDir = process.env.LOCALMCP_BIN_DIR || (fs.existsSync(path.join(ROOT_DIR, "bin")) ? path.join(ROOT_DIR, "bin") : "");
+  const runtime = new RuntimeManager(ROOT_DIR, {
+    dataDir,
+    binDir,
+    isBundled: Boolean(binDir),
+    appVersion: PKG_VERSION,
+    mode: process.env.LOCALMCP_RUNTIME_MODE || "portable",
+  });
+
+  // In-memory ring buffers for instant Logs tab rendering
+  const sseClients = new Set();
+  const auditRing = [];
+  const logRing = [];
+  const pushRing = (arr, item, max = 500) => {
+    arr.push(item);
+    if (arr.length > max) arr.splice(0, arr.length - max);
+  };
+
+  function broadcast(event, data) {
+    if (sseClients.size === 0) return;
+    const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+    for (const res of sseClients) {
+      try {
+        res.write(payload);
+      } catch {
+        sseClients.delete(res);
+      }
+    }
+  }
+
+  runtime.on("state", (snap) => broadcast("state", snap));
+  runtime.on("audit-event", (entry) => {
+    pushRing(auditRing, entry);
+    broadcast("audit-event", entry);
+  });
+  runtime.on("log-line", (entry) => {
+    pushRing(logRing, entry);
+    broadcast("log-line", entry);
+  });
+  runtime.on("usage", (usage) => broadcast("usage", usage));
+  runtime.on("toast", (t) => broadcast("toast", t));
+
+  async function handleAction(action, payload = {}) {
+    switch (action) {
+      case "getState":
+        runtime.syncSettingsFromDiskIfChanged?.({ emit: false });
+        return runtime.getSnapshot();
+      case "startSession":
+        return await runtime.startSession(payload);
+      case "stopSession":
+        return await runtime.stopSession();
+      case "authorizeCloudflare":
+        return await runtime.authorizeCloudflareLogin({ reset: Boolean(payload?.reset) });
+      case "suggestCfPrefix":
+        return { prefix: runtime.suggestCloudflarePrefix() };
+      case "cancelCloudflareAuth":
+        return runtime.cancelCloudflareAuth();
+      case "continueCloudflareAuth": {
+        const cfUrl = String(runtime.cfAuthLoginUrl || "").trim();
+        if (isSafeExternalUrl(cfUrl)) {
+          await openExternalUrl(cfUrl);
+          return { ok: true };
+        }
+        return { ok: false };
+      }
+      case "copyConnectorUrl": {
+        const full = runtime.getConnectorUrl({ masked: false });
+        if (!full) throw new Error("Not connected yet.");
+        await copyToClipboard(full);
+        return { ok: true };
+      }
+      case "copyText":
+        await copyToClipboard(payload?.text ?? "");
+        return { ok: true };
+      case "updatePermission":
+        return await runtime.updatePermission(payload.key, Boolean(payload.enabled));
+      case "updatePermissionsBatch":
+        return await runtime.updatePermissionsBatch(payload.permissions || {});
+      case "pickDirectory":
+        return await pickDirectoryDialog("Select Allowed Workspace Folder");
+      case "setWorkspaceRoots":
+        return await runtime.setWorkspaceRoots(payload.roots);
+      case "updateAllowedRoots":
+        return await runtime.updateAllowedRoots(payload.roots);
+      case "setAutoScanDrives":
+        return await runtime.setAutoScanDrives(Boolean(payload.enabled));
+      case "rescanDrives":
+        return await runtime.rescanDrives();
+      case "updateDesktopSettings": {
+        const updated = runtime.saveSettings(payload);
+        await runtime.waitForPendingReload?.();
+        if (payload.launchAtStartup !== undefined || payload.silentStartup !== undefined) {
+          await applyWindowsStartup(Boolean(updated.launchAtStartup), Boolean(updated.silentStartup));
+        }
+        runtime.emitState();
+        return runtime.getSnapshot();
+      }
+      case "getPublicShareStats":
+        return await runtime.getPublicShareStats();
+      case "revokeAllPublicShares":
+        return await runtime.revokeAllPublicShares();
+      case "getGuide":
+        return {
+          content: runtime.readGuideContent(),
+          preview: await runtime.buildInstructionPreview(),
+        };
+      case "saveGuide": {
+        const saved = runtime.saveGuideContent(payload.content);
+        return { ...saved, preview: await runtime.buildInstructionPreview() };
+      }
+      case "setGuideSource": {
+        const mode = ["auto", "file", "none"].includes(String(payload?.mode || "").trim().toLowerCase())
+          ? String(payload.mode).trim().toLowerCase()
+          : "auto";
+        const filePath = mode === "file" ? String(payload?.filePath || "").trim() : "";
+        runtime.saveSettings({ guideSourceMode: mode, guideSourceFile: filePath });
+        await runtime.notifyActiveBackendReload?.();
+        runtime.emitState();
+        return { ok: true, state: runtime.getSnapshot(), preview: await runtime.buildInstructionPreview() };
+      }
+      case "previewGuide":
+        return await runtime.buildInstructionPreview(payload?.content);
+      case "toggleSkillPack":
+        return await runtime.setSkillPackEnabled(payload?.id, Boolean(payload?.enabled));
+      case "setSkillExposed":
+        return await runtime.setSkillExposed(payload?.name, Boolean(payload?.exposed));
+      case "setSkillsExposedBatch":
+        return await runtime.setSkillsExposedBatch(payload?.names, Boolean(payload?.exposed));
+      case "setSkillPinned":
+        return await runtime.setSkillPinned(payload?.name, Boolean(payload?.pinned));
+      case "setPrimarySkillDir": {
+        const dirPath = String(payload?.dir || payload?.path || "").trim();
+        runtime.saveSettings({ primarySkillDir: dirPath });
+        await runtime.notifyActiveBackendReload?.();
+        runtime.emitState();
+        return { ok: true, state: runtime.getSnapshot() };
+      }
+      case "getLogs": {
+        const channel = String(payload?.channel || "all");
+        const limit = Number(payload?.limit || 200);
+        return runtime.readLogs(channel, limit);
+      }
+      case "clearLogs":
+        return runtime.clearLogs(payload?.channel || "all");
+      case "openExternalUrl":
+        await openExternalUrl(payload?.url);
+        return { ok: true };
+      case "openPath":
+        await openLocalPath(payload?.path);
+        return { ok: true };
+      case "openDataDir":
+        await openLocalPath(dataDir);
+        return { ok: true };
+      case "openAuditFile":
+        await openLocalPath(path.join(dataDir, "audit"));
+        return { ok: true };
+      case "getGlobalPolicy":
+        return runtime.getGlobalPolicy?.() || {};
+      case "saveGlobalPolicy":
+        return runtime.saveGlobalPolicy?.(payload) || {};
+      case "cleanCachesAndInjections":
+        return await runtime.cleanCachesAndInjections();
+      case "factoryReset":
+        await applyWindowsStartup(false, false);
+        return await runtime.factoryReset({ clearGuide: Boolean(payload?.clearGuide) });
+      case "resetSettingsToDefaults":
+        return runtime.resetSettingsToDefaults();
+      case "uninstallApp": {
+        const purgeAllData = Boolean(payload?.purgeAllData);
+        await applyWindowsStartup(false, false);
+        try {
+          await runtime.stopSession();
+        } catch {}
+        const runtimeDir = path.join(dataDir, "runtime");
+        const exePath = process.env.LOCALMCP_EXE_PATH || "";
+        launchCleanUninstall({ exePath, dataDir, runtimeDir, purgeAllData });
+        setTimeout(() => {
+          void runtime.dispose().finally(() => process.exit(0));
+        }, 250);
+        return { ok: true, uninstalling: true };
+      }
+      case "getTailscaleFunnelStatus":
+        return { installed: false, enabled: false };
+      case "respondCommunityPrompt":
+        return runtime.getSnapshot();
+      case "checkUpdates":
+        return { hasUpdate: false, upToDate: true, currentVersion: PKG_VERSION };
+      case "consumePendingProtocolUris":
+        return [];
+      case "getPeersState":
+        return { peers: [], discoveryActive: false };
+      default:
+        return { ok: false, unsupported: true, action };
+    }
+  }
+
+  const server = http.createServer(async (req, res) => {
+    const urlObj = new URL(req.url || "/", "http://127.0.0.1");
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-LocalMCP-Token");
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+
+    if (req.method === "OPTIONS") {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+
+    const reqToken = req.headers["x-localmcp-token"] || urlObj.searchParams.get("token") || "";
+    if (reqToken !== token) {
+      res.writeHead(401, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "Unauthorized" }));
+      return;
+    }
+
+    if (req.method === "GET" && urlObj.pathname === "/api/health") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true, version: PKG_VERSION, pid: process.pid }));
+      return;
+    }
+
+    if (req.method === "GET" && urlObj.pathname === "/api/events") {
+      res.writeHead(200, {
+        "Content-Type": "text/event-stream",
+        "Cache-Control": "no-cache",
+        Connection: "keep-alive",
+      });
+      res.write(`event: state\ndata: ${JSON.stringify(runtime.getSnapshot())}\n\n`);
+      sseClients.add(res);
+      const keepAlive = setInterval(() => {
+        try { res.write(": ping\n\n"); } catch { clearInterval(keepAlive); sseClients.delete(res); }
+      }, 20_000);
+      req.on("close", () => {
+        clearInterval(keepAlive);
+        sseClients.delete(res);
+      });
+      return;
+    }
+
+    if (req.method === "POST" && urlObj.pathname === "/api/invoke") {
+      const chunks = [];
+      for await (const c of req) chunks.push(c);
+      try {
+        const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
+        const result = await handleAction(String(body.action || ""), body.payload || {});
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: true, result }));
+      } catch (err) {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: false, error: err?.message || String(err) }));
+      }
+      return;
+    }
+
+    res.writeHead(404);
+    res.end("Not Found");
+  });
+
+  await new Promise((resolve) => server.listen(requestedPort, "127.0.0.1", resolve));
+  const { port } = server.address();
+  process.stdout.write(`LOCALMCP_BRIDGE_READY ${JSON.stringify({ port, token, pid: process.pid })}\n`);
+
+  const shutdown = async () => {
+    try { server.close(); } catch {}
+    try { await runtime.dispose(); } catch {}
+    process.exit(0);
+  };
+  process.on("SIGINT", shutdown);
+  process.on("SIGTERM", shutdown);
+}
+
+startBridge().catch((err) => {
+  process.stderr.write(`Bridge fatal: ${err?.stack || err}\n`);
+  process.exit(1);
+});

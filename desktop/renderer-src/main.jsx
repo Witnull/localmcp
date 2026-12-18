@@ -1,3 +1,4 @@
+import "./lib/desktop-bridge.js";
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { Minus, Terminal, X } from "lucide-react";

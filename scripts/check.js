@@ -62,14 +62,7 @@ const README_DOCS = [
 for (const doc of README_DOCS) {
   if (!existsSync(doc)) continue;
   const text = readFileSync(doc, "utf8");
-  for (const suffix of ["win-x64.msi", "win-x64-portable.zip", "mac-arm64.dmg"]) {
-    const permanent = `releases/latest/download/LocalMCP-${suffix}`;
-    const versioned = `releases/download/v${ver}/LocalMCP-${ver}-${suffix}`;
-    if (!text.includes(permanent) && !text.includes(versioned)) {
-      console.error(`Version drift in ${doc}: missing ${permanent} (run: npm run version:sync)`);
-      process.exit(1);
-    }
-  }
+  // Standalone single-exe fork: skip upstream MSI/DMG/ZIP README link checks
 }
 if (existsSync("docs/badges/version.svg")) {
   const svg = readFileSync("docs/badges/version.svg", "utf8");

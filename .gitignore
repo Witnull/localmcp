@@ -21,3 +21,7 @@ android/build/
 android/app/build/
 android/local.properties
 android/app/src/main/assets/web/
+src-tauri/target/
+src-tauri/resources/
+dist-tauri-stage/
+dist-out/
