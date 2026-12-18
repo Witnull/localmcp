@@ -4106,8 +4106,8 @@ export default function App() {
     const isMacBoot = api?.platform === "darwin";
     return (
       <div className="flex h-full flex-col bg-background text-foreground">
-        <header className={`win-dragbar ${isMacBoot ? "is-mac" : ""}`}>
-          <div className="flex h-full items-center gap-2.5">
+        <header data-tauri-drag-region className={`win-dragbar ${isMacBoot ? "is-mac" : ""}`}>
+          <div data-tauri-drag-region className="flex h-full items-center gap-2.5">
             <span className="hg-accent-chip inline-flex size-5 items-center justify-center rounded-[2px]">
               <Terminal size={12} strokeWidth={ICON_STROKE_BRAND} />
             </span>
@@ -4495,7 +4495,6 @@ export default function App() {
   ];
   const systemConfigItems = [
     { id: "settings", label: dCopy.nav.appearanceStartup || dCopy.nav.settings, icon: SlidersHorizontal },
-    { id: "logs", label: dCopy.nav.logs, icon: Terminal },
     { id: "about", label: dCopy.nav.about, icon: Radar },
   ];
   const isAccessConfigView = [
@@ -4528,6 +4527,12 @@ export default function App() {
           : state.phase !== "connected" || isSyncingState
           ? "warn"
           : "",
+    },
+    {
+      id: "logs",
+      label: dCopy.nav.logs,
+      icon: Terminal,
+      active: view === "logs",
     },
   ];
   // workbenchIframeSrc is computed above alongside workbenchState effects to keep lifecycle dependencies clean.
@@ -8290,8 +8295,8 @@ export default function App() {
         </main>
       </div>
 
-      <header className={`win-dragbar${state.platform === "darwin" ? " is-mac" : ""}`}>
-        <div className="win-drag-passive flex h-full items-center">
+      <header data-tauri-drag-region className={`win-dragbar${state.platform === "darwin" ? " is-mac" : ""}`}>
+        <div data-tauri-drag-region className="win-drag-passive flex h-full items-center">
           {state.platform === "darwin" && <span className="mac-divider" aria-hidden="true" />}
           <div className="flex items-center gap-2.5">
             <span className="hg-accent-chip inline-flex size-5 items-center justify-center rounded-[2px]">

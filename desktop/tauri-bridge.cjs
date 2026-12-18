@@ -306,23 +306,50 @@ async function startBridge() {
         return { ok: true, state: runtime.getSnapshot() };
       }
       case "getLogs": {
-        const channel = String(payload?.channel || "all");
-        const limit = Number(payload?.limit || 200);
-        return runtime.readLogs(channel, limit);
+        const src = String(payload?.source || payload?.channel || "audit");
+        const lim = Number(payload?.limit || 300);
+        if (typeof runtime.readLogsPage === "function") {
+          return runtime.readLogsPage(src, lim);
+        }
+        const records = typeof runtime.readLogs === "function" ? runtime.readLogs(src, lim) : [];
+        const list = Array.isArray(records) ? records : [];
+        return { records: list, totalCount: list.length, truncated: false, omittedCount: 0 };
       }
-      case "clearLogs":
-        return runtime.clearLogs(payload?.channel || "all");
+      case "clearLogs": {
+        const src = String(payload?.source || payload?.channel || "audit");
+        if (typeof runtime.clearLog === "function") {
+          return await runtime.clearLog(src);
+        }
+        return { ok: true };
+      }
       case "openExternalUrl":
         await openExternalUrl(payload?.url);
         return { ok: true };
-      case "openPath":
-        await openLocalPath(payload?.path);
+      case "openRelease":
+        await openExternalUrl("https://github.com/Witnull/localmcp/releases");
         return { ok: true };
+      case "openPath": {
+        const target =
+          payload?.which === "logs"
+            ? runtime.logDir || path.join(dataDir, ".mcp-logs")
+            : payload?.which === "audit"
+            ? runtime.auditDir || path.join(dataDir, ".mcp-audit")
+            : payload?.path || dataDir;
+        await openLocalPath(target);
+        return { ok: true };
+      }
       case "openDataDir":
         await openLocalPath(dataDir);
         return { ok: true };
       case "openAuditFile":
-        await openLocalPath(path.join(dataDir, "audit"));
+        await openLocalPath(runtime.auditDir || path.join(dataDir, ".mcp-audit"));
+        return { ok: true };
+      case "quit":
+        setTimeout(() => {
+          void runtime.dispose().finally(() => process.exit(0));
+        }, 120);
+        return { ok: true };
+      case "reloadMainWindow":
         return { ok: true };
       case "getGlobalPolicy":
         return runtime.getGlobalPolicy?.() || {};
