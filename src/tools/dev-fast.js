@@ -15,12 +15,54 @@ const execFileAsync = promisify(execFile);
 
 const inFlightReads = new Map();
 const fileEditLocks = new Map();
+const readCache = new Map();
+const READ_CACHE_TTL_MS = 2000;
+const READ_CACHE_MAX_ENTRIES = 64;
+const READ_CACHE_MAX_CHARS = 2_000_000;
+let readCacheChars = 0;
+
+function pruneReadCache(now = Date.now()) {
+  for (const [k, v] of readCache) {
+    if (now - v.ts >= READ_CACHE_TTL_MS) {
+      readCache.delete(k);
+      readCacheChars = Math.max(0, readCacheChars - v.size);
+    }
+  }
+  while (readCache.size > READ_CACHE_MAX_ENTRIES || readCacheChars > READ_CACHE_MAX_CHARS) {
+    const oldestKey = readCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    const oldest = readCache.get(oldestKey);
+    readCache.delete(oldestKey);
+    readCacheChars = Math.max(0, readCacheChars - (oldest?.size || 0));
+  }
+}
+
+function invalidateReadCache() {
+  readCache.clear();
+  readCacheChars = 0;
+}
 
 function dedupeInFlight(key, fn) {
+  const now = Date.now();
+  const cached = readCache.get(key);
+  if (cached && now - cached.ts < READ_CACHE_TTL_MS) {
+    return Promise.resolve(cached.value);
+  }
   const existing = inFlightReads.get(key);
   if (existing) return existing;
   const promise = Promise.resolve()
     .then(fn)
+    .then((value) => {
+      if (value && !value.isError) {
+        const size = String(value.text || "").length;
+        if (size <= READ_CACHE_MAX_CHARS / 2) {
+          readCache.set(key, { ts: Date.now(), size, value });
+          readCacheChars += size;
+          pruneReadCache();
+        }
+      }
+      return value;
+    })
     .finally(() => {
       if (inFlightReads.get(key) === promise) {
         inFlightReads.delete(key);
@@ -406,7 +448,11 @@ export function createDevFastTools({ config, auth }) {
         const lockTargets = (args.edits || [])
           .map((e) => (e?.path ? (path.isAbsolute(e.path) ? e.path : path.resolve(baseCwd, e.path)) : null))
           .filter(Boolean);
-        const res = await withFileLocks(lockTargets, () => runApplyEdits({ ...cleanArgs, cwd: baseCwd }));
+        const res = await withFileLocks(lockTargets, async () => {
+          const out = await runApplyEdits({ ...cleanArgs, cwd: baseCwd });
+          invalidateReadCache();
+          return out;
+        });
         return wrapAgyResult(res);
       },
     },

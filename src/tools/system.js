@@ -472,22 +472,53 @@ function resolveWindowsBatchFallback(executable, env) {
 }
 
 const MAX_PS_CONCURRENCY = Math.min(Math.max(Number(process.env.LOCAL_MCP_MAX_POWERSHELL_CONCURRENCY) || 8, 1), 32);
+const RESERVED_FAST_PS_SLOTS = MAX_PS_CONCURRENCY >= 4 ? 2 : 0;
+const FAST_PS_TIMEOUT_THRESHOLD_MS = 15000;
 let activePsRuns = 0;
-const psWaitQueue = [];
+let activeSlowPsRuns = 0;
+const fastPsQueue = [];
+const slowPsQueue = [];
+
+function canStartPsJob(isFast) {
+  if (activePsRuns >= MAX_PS_CONCURRENCY) return false;
+  if (!isFast && activeSlowPsRuns >= MAX_PS_CONCURRENCY - RESERVED_FAST_PS_SLOTS) return false;
+  return true;
+}
+
+function drainPsQueues() {
+  while (fastPsQueue.length > 0 && canStartPsJob(true)) {
+    const next = fastPsQueue.shift();
+    if (next) next();
+  }
+  while (slowPsQueue.length > 0 && canStartPsJob(false)) {
+    const next = slowPsQueue.shift();
+    if (next) next();
+  }
+}
 
 async function acquirePsSlot(timeoutMs) {
-  if (activePsRuns < MAX_PS_CONCURRENCY) {
-    activePsRuns += 1;
+  const isFast = timeoutMs <= FAST_PS_TIMEOUT_THRESHOLD_MS;
+  const waitedFrom = Date.now();
+  const makeRelease = () => {
+    let released = false;
     return () => {
+      if (released) return;
+      released = true;
       activePsRuns = Math.max(0, activePsRuns - 1);
-      const next = psWaitQueue.shift();
-      if (next) next();
+      if (!isFast) activeSlowPsRuns = Math.max(0, activeSlowPsRuns - 1);
+      drainPsQueues();
     };
+  };
+  if (canStartPsJob(isFast)) {
+    activePsRuns += 1;
+    if (!isFast) activeSlowPsRuns += 1;
+    return { release: makeRelease(), queueWaitMs: 0 };
   }
+  const queue = isFast ? fastPsQueue : slowPsQueue;
   await new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
-      const idx = psWaitQueue.indexOf(grant);
-      if (idx >= 0) psWaitQueue.splice(idx, 1);
+      const idx = queue.indexOf(grant);
+      if (idx >= 0) queue.splice(idx, 1);
       reject(new Error(`PowerShell concurrency queue timed out after ${timeoutMs}ms (${activePsRuns} active).`));
     }, timeoutMs);
     timer.unref?.();
@@ -495,14 +526,11 @@ async function acquirePsSlot(timeoutMs) {
       clearTimeout(timer);
       resolve();
     };
-    psWaitQueue.push(grant);
+    queue.push(grant);
   });
   activePsRuns += 1;
-  return () => {
-    activePsRuns = Math.max(0, activePsRuns - 1);
-    const next = psWaitQueue.shift();
-    if (next) next();
-  };
+  if (!isFast) activeSlowPsRuns += 1;
+  return { release: makeRelease(), queueWaitMs: Math.max(0, Date.now() - waitedFrom) };
 }
 
 export async function runPowerShell(
@@ -513,7 +541,7 @@ export async function runPowerShell(
     throw new Error("PowerShell automation is only supported on Windows. Use run_shell on macOS/Linux.");
   }
   const effectiveTimeout = Math.min(Math.max(Number(timeoutMs ?? config.state.commandTimeoutMs) || 15000, 1000), 120000);
-  const releaseSlot = await acquirePsSlot(effectiveTimeout);
+  const { release: releaseSlot, queueWaitMs } = await acquirePsSlot(effectiveTimeout);
   try {
   const workDir = cwd || config.state.allowedRoots[0] || config.state.cwd;
   const prefer = edition === "powershell" ? "powershell" : edition === "pwsh" ? "pwsh" : "auto";
@@ -575,6 +603,7 @@ export async function runPowerShell(
     return {
       shell: psInfo.edition,
       cwd: workDir,
+      ...(queueWaitMs > 0 ? { queueWaitMs } : {}),
       ...res,
     };
   } finally {
