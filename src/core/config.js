@@ -16,6 +16,9 @@ const PROJECT_ROOT = path.resolve(MODULE_DIR, "..", "..");
 const srcTreeHashCache = new Map();
 const MAX_SRC_TREE_HASH_CACHE = 32;
 
+const fileHashCache = new Map();
+const MAX_FILE_HASH_CACHE = 1024;
+
 export function computeSrcCodeHash(rootDir = PROJECT_ROOT) {
   const srcDir = path.join(String(rootDir || PROJECT_ROOT), "src");
   if (!existsSync(srcDir)) return "";
@@ -39,13 +42,13 @@ export function computeSrcCodeHash(rootDir = PROJECT_ROOT) {
       if (entry.isDirectory()) {
         walk(fullPath, relPosix);
       } else if (entry.isFile()) {
-        relFiles.push({ relPosix, fullPath });
+        let sig = "err";
         try {
           const st = statSync(fullPath, { bigint: true });
-          statParts.push(`${relPosix}:${st.size}:${st.mtimeNs}:${st.ctimeNs}`);
-        } catch {
-          statParts.push(`${relPosix}:err`);
-        }
+          sig = `${st.size}:${st.mtimeNs}:${st.ctimeNs}`;
+        } catch {}
+        relFiles.push({ relPosix, fullPath, sig });
+        statParts.push(`${relPosix}:${sig}`);
       }
     }
   };
@@ -60,7 +63,17 @@ export function computeSrcCodeHash(rootDir = PROJECT_ROOT) {
   for (const item of relFiles) {
     hash.update(item.relPosix);
     hash.update("\0");
-    hash.update(readFileSync(item.fullPath));
+    let fCached = fileHashCache.get(item.fullPath);
+    if (!fCached || fCached.sig !== item.sig) {
+      const fileDigest = createHash("sha256").update(readFileSync(item.fullPath)).digest("hex");
+      fCached = { sig: item.sig, digest: fileDigest };
+      if (fileHashCache.size >= MAX_FILE_HASH_CACHE) {
+        const oldest = fileHashCache.keys().next().value;
+        if (oldest !== undefined) fileHashCache.delete(oldest);
+      }
+      fileHashCache.set(item.fullPath, fCached);
+    }
+    hash.update(fCached.digest);
     hash.update("\0");
   }
   const hashHex = hash.digest("hex").slice(0, 16);

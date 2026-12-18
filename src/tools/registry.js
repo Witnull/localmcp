@@ -17,8 +17,13 @@ function summarizeAuditArgs(toolName, args) {
   if (Array.isArray(args.command) && args.command.length) out.command = args.command.slice(0, 8).map((c) => clip(c, 40));
   const detailParts = [];
   if (typeof args.script === "string" && args.script.trim()) {
+    const rawLen = args.script.length;
     const firstLines = args.script.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#")).slice(0, 2).join(" ; ");
-    if (firstLines) detailParts.push(clip(firstLines, 160));
+    if (firstLines) {
+      const snippet = clip(firstLines, 120);
+      out.command = `${snippet} [len=${rawLen}]`;
+      detailParts.push(snippet);
+    }
   } else if (typeof args.command === "string" && args.command.trim()) {
     detailParts.push(clip(args.command, 160));
   }

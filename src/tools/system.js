@@ -471,6 +471,40 @@ function resolveWindowsBatchFallback(executable, env) {
   return "";
 }
 
+const MAX_PS_CONCURRENCY = Math.min(Math.max(Number(process.env.LOCAL_MCP_MAX_POWERSHELL_CONCURRENCY) || 8, 1), 32);
+let activePsRuns = 0;
+const psWaitQueue = [];
+
+async function acquirePsSlot(timeoutMs) {
+  if (activePsRuns < MAX_PS_CONCURRENCY) {
+    activePsRuns += 1;
+    return () => {
+      activePsRuns = Math.max(0, activePsRuns - 1);
+      const next = psWaitQueue.shift();
+      if (next) next();
+    };
+  }
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      const idx = psWaitQueue.indexOf(grant);
+      if (idx >= 0) psWaitQueue.splice(idx, 1);
+      reject(new Error(`PowerShell concurrency queue timed out after ${timeoutMs}ms (${activePsRuns} active).`));
+    }, timeoutMs);
+    timer.unref?.();
+    const grant = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    psWaitQueue.push(grant);
+  });
+  activePsRuns += 1;
+  return () => {
+    activePsRuns = Math.max(0, activePsRuns - 1);
+    const next = psWaitQueue.shift();
+    if (next) next();
+  };
+}
+
 export async function runPowerShell(
   script,
   { config, cwd, timeoutMs, env = {}, sta = false, edition = "auto", startProcessWindowStyle = "Hidden", keepBackground = false } = {}
@@ -479,6 +513,8 @@ export async function runPowerShell(
     throw new Error("PowerShell automation is only supported on Windows. Use run_shell on macOS/Linux.");
   }
   const effectiveTimeout = Math.min(Math.max(Number(timeoutMs ?? config.state.commandTimeoutMs) || 15000, 1000), 120000);
+  const releaseSlot = await acquirePsSlot(effectiveTimeout);
+  try {
   const workDir = cwd || config.state.allowedRoots[0] || config.state.cwd;
   const prefer = edition === "powershell" ? "powershell" : edition === "pwsh" ? "pwsh" : "auto";
   const psInfo = resolvePowerShellBinary({ prefer });
@@ -543,6 +579,9 @@ export async function runPowerShell(
     };
   } finally {
     await rm(tempScriptPath, { force: true }).catch(() => {});
+  }
+  } finally {
+    releaseSlot();
   }
 }
 

@@ -13,6 +13,52 @@ import {
 
 const execFileAsync = promisify(execFile);
 
+const inFlightReads = new Map();
+const fileEditLocks = new Map();
+
+function dedupeInFlight(key, fn) {
+  const existing = inFlightReads.get(key);
+  if (existing) return existing;
+  const promise = Promise.resolve()
+    .then(fn)
+    .finally(() => {
+      if (inFlightReads.get(key) === promise) {
+        inFlightReads.delete(key);
+      }
+    });
+  inFlightReads.set(key, promise);
+  return promise;
+}
+
+async function withFileLocks(filePaths, fn) {
+  const uniqueSorted = [...new Set(filePaths.map((p) => path.resolve(p).toLowerCase()))].sort();
+  if (uniqueSorted.length === 0) return fn();
+  const releases = [];
+  for (const key of uniqueSorted) {
+    const prev = fileEditLocks.get(key) || Promise.resolve();
+    let release;
+    const next = new Promise((resolve) => {
+      release = resolve;
+    });
+    const chained = prev.then(() => next);
+    fileEditLocks.set(key, chained);
+    await prev;
+    releases.push(() => {
+      release();
+      if (fileEditLocks.get(key) === chained) {
+        fileEditLocks.delete(key);
+      }
+    });
+  }
+  try {
+    return await fn();
+  } finally {
+    for (let i = releases.length - 1; i >= 0; i -= 1) {
+      releases[i]();
+    }
+  }
+}
+
 function wrapAgyResult(res) {
   const text = String(res?.text ?? "");
   if (res?.isError) {
@@ -221,7 +267,8 @@ export function createDevFastTools({ config, auth }) {
         for (const lr of args.lineRanges || []) {
           await validateSubPath(config, baseCwd, extractShorthandPath(lr), "read");
         }
-        const res = await runReadSlices({ ...args, cwd: baseCwd });
+        const readKey = `slices:${JSON.stringify({ ...args, cwd: baseCwd })}`;
+        const res = await dedupeInFlight(readKey, () => runReadSlices({ ...args, cwd: baseCwd }));
         return wrapAgyResult(res);
       },
     },
@@ -262,7 +309,8 @@ export function createDevFastTools({ config, auth }) {
         for (const p of args.paths || []) {
           await validateSubPath(config, baseCwd, p, "read");
         }
-        const res = await runQuickOutline({ ...args, cwd: baseCwd });
+        const outlineKey = `outline:${JSON.stringify({ ...args, cwd: baseCwd })}`;
+        const res = await dedupeInFlight(outlineKey, () => runQuickOutline({ ...args, cwd: baseCwd }));
         return wrapAgyResult(res);
       },
     },
@@ -355,7 +403,10 @@ export function createDevFastTools({ config, auth }) {
           await validateSubPath(config, baseCwd, args.verify.cwd, "read");
         }
         const { control_pin: _pin, ...cleanArgs } = args;
-        const res = await runApplyEdits({ ...cleanArgs, cwd: baseCwd });
+        const lockTargets = (args.edits || [])
+          .map((e) => (e?.path ? (path.isAbsolute(e.path) ? e.path : path.resolve(baseCwd, e.path)) : null))
+          .filter(Boolean);
+        const res = await withFileLocks(lockTargets, () => runApplyEdits({ ...cleanArgs, cwd: baseCwd }));
         return wrapAgyResult(res);
       },
     },
