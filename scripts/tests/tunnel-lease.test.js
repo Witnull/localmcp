@@ -1630,8 +1630,8 @@ test("TUN detection, auto-route port-22 avoidance, proxy env stripping, and veri
   const manager = new RuntimeManager(root, { dataDir: dir });
   manager.nodeBinary = process.execPath;
   manager.saveSettings({ connectionMode: "tunnel" });
-  assert.deepEqual(manager.getAutoProviderOrder(true), ["localhost_run", "cloudflare_quick"]);
-  assert.deepEqual(manager.getAutoProviderOrder(false), ["localhost_run", "cloudflare_quick", "tunnl_gg"]);
+  assert.deepEqual(manager.getAutoProviderOrder(true), ["cloudflare_quick", "localhost_run"]);
+  assert.deepEqual(manager.getAutoProviderOrder(false), ["cloudflare_quick", "localhost_run", "tunnl_gg"]);
 
   // 5. verifyPublicEndpoint under TUN bypasses after 3 transport resets when local /health is 200 and tunnel registered
   const healthServer = createHttpServer((req, res) => {
@@ -2750,17 +2750,16 @@ test("RuntimeManager tailscale_funnel routes smart auto order, guided events and
   manager.nodeBinary = process.execPath;
 
   // Off by default until installed + enabled + (stateExists || authKey)
-  assert.deepEqual(manager.getAutoProviderOrder(false), ["localhost_run", "cloudflare_quick", "tunnl_gg"]);
+  assert.deepEqual(manager.getAutoProviderOrder(false), ["cloudflare_quick", "localhost_run", "tunnl_gg"]);
   manager.saveSettings({ tailscaleEnabled: true });
-  assert.deepEqual(manager.getAutoProviderOrder(false), ["localhost_run", "cloudflare_quick", "tunnl_gg"]);
+  assert.deepEqual(manager.getAutoProviderOrder(false), ["cloudflare_quick", "localhost_run", "tunnl_gg"]);
 
   await mkdir(stateDir, { recursive: true });
   const stateFile = path.join(stateDir, "tailscaled.state");
   await writeFile(stateFile, "saved-node-state", "utf8");
   assert.deepEqual(manager.getAutoProviderOrder(false), [
     "tailscale_funnel",
-    "localhost_run",
-    "cloudflare_quick",
+    "cloudflare_quick", "localhost_run",
     "tunnl_gg",
   ]);
 

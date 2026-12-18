@@ -17,7 +17,6 @@ export const DEFAULT_STUN_SERVERS = Object.freeze([
   "stun.l.google.com:19302",
   "stun1.l.google.com:19302",
   "stun.cloudflare.com:3478",
-  "stun.miwifi.com:3478",
 ]);
 
 function ipv4ToBuffer(ip) {

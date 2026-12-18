@@ -502,8 +502,12 @@ async function buildBaseUnpacked(targetDir, { portable, icoPath }) {
   const cfSrc = await ensureCloudflaredBinary({ rootDir: ROOT_DIR, platform: "win32", arch: "x64" });
   copyFileChecked(cfSrc, path.join(binDir, "cloudflared.exe"));
 
-  const tsfSrc = await ensureReleaseTsfunnelBinary({ rootDir: ROOT_DIR, platform: "win32", arch: "x64" });
-  copyFileChecked(tsfSrc, path.join(binDir, "localmcp-tsfunnel.exe"));
+  if (process.env.LOCAL_MCP_TSFUNNEL_BIN) {
+    const tsfSrc = await ensureReleaseTsfunnelBinary({ rootDir: ROOT_DIR, platform: "win32", arch: "x64" });
+    copyFileChecked(tsfSrc, path.join(binDir, "localmcp-tsfunnel.exe"));
+  } else {
+    console.log("[release] Skipping prebuilt localmcp-tsfunnel.exe (not bundled by default).");
+  }
 
   const sshInfo = resolveWindowsOpenSsh();
   if (sshInfo) {

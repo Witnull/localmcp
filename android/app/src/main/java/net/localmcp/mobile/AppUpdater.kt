@@ -848,7 +848,7 @@ class AppUpdater(
         private const val MAX_REDIRECTS = 5
 
         private const val MAX_MIRROR_URLS = 16
-        private const val CN_RELEASE_MIRROR_ORIGIN = "https://dl-cn.localmcp.quietphoenix.top"
+        private const val CN_RELEASE_MIRROR_ORIGIN = ""
         private const val RELEASE_MIRROR_ORIGIN = "https://dl.localmcp.net"
         private const val PREVIEW_MANIFEST_URL =
             "https://github.com/ssesweb/local-mcp/releases/download/preview/android-version.json"
@@ -856,8 +856,7 @@ class AppUpdater(
             "https://github.com/ssesweb/local-mcp/releases/latest/download/android-version.json"
 
         private val ALLOWED_GITHUB_HOSTS = setOf(
-            "dl-cn.localmcp.quietphoenix.top",
-            "dl.localmcp.net",
+                "dl.localmcp.net",
             "github.com",
             "objects.githubusercontent.com",
             "release-assets.githubusercontent.com",
@@ -942,7 +941,7 @@ class AppUpdater(
             if (host == "github.com" && path.startsWith("/ssesweb/local-mcp/releases/")) {
                 return path.removePrefix("/ssesweb/local-mcp")
             }
-            if ((host == "dl.localmcp.net" || host == "dl-cn.localmcp.quietphoenix.top") &&
+            if (host == "dl.localmcp.net" &&
                 path.startsWith("/releases/") && path.length > "/releases/".length
             ) {
                 return path
@@ -1031,7 +1030,7 @@ class AppUpdater(
                 if (host == "github.com") {
                     return path.startsWith("/ssesweb/local-mcp/releases/")
                 }
-                if (host == "dl.localmcp.net" || host == "dl-cn.localmcp.quietphoenix.top") {
+                if (host == "dl.localmcp.net") {
                     return path.startsWith("/releases/") && path.length > "/releases/".length
                 }
                 return !isInitial

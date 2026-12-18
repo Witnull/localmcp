@@ -206,7 +206,7 @@ async function verifyTsfunnelFileSha256(
       signal: signal || AbortSignal.timeout(20000),
     });
     if (!resp.ok) {
-      throw new Error(`获取 Tailscale Funnel 校验和失败 (HTTP ${resp.status})`);
+      throw new Error(`Failed to fetch Tailscale Funnel checksums (HTTP ${resp.status})`);
     }
     const text = await resp.text();
     expected = parseSha256SumsForAsset(text, filename);
@@ -247,7 +247,7 @@ async function ensureTsfunnelBinary({
     return existing;
   }
   if (!dataDir) {
-    throw new Error("未找到 localmcp-tsfunnel 可执行文件，且缺少数据目录");
+    throw new Error("localmcp-tsfunnel executable not found and data directory is missing");
   }
 
   const asset = getTsfunnelReleaseAssetInfo({
@@ -287,7 +287,7 @@ async function ensureTsfunnelBinary({
       signal: AbortSignal.any(signals),
     });
     if (!resp.ok) {
-      throw new Error(`下载 Tailscale Funnel 扩展包失败 (HTTP ${resp.status})`);
+      throw new Error(`Failed to download Tailscale Funnel package (HTTP ${resp.status})`);
     }
 
     const totalBytes = Number(resp.headers?.get?.("content-length") || 0) || 0;

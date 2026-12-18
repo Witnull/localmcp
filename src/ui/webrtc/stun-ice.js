@@ -23,7 +23,6 @@ const STUN_FINGERPRINT_XOR = 0x5354554e;
 export const DEFAULT_STUN_SERVERS = Object.freeze([
   { host: "stun.l.google.com", port: 19302 },
   { host: "stun.cloudflare.com", port: 3478 },
-  { host: "stun.miwifi.com", port: 3478 },
 ]);
 
 const CRC32_TABLE = (() => {

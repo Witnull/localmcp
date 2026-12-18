@@ -7,11 +7,10 @@ export const ANDROID_UPDATE_REPO = "ssesweb/local-mcp";
 export const ANDROID_UPDATE_MAX_APK_BYTES = 8 * 1024 * 1024;
 export const ANDROID_UPDATE_MAX_MANIFEST_BYTES = 32 * 1024;
 export const ANDROID_UPDATE_DEFAULT_CACHE_TTL_MS = 60 * 1000;
-export const DEFAULT_CN_RELEASE_MIRROR_ORIGIN = "https://dl-cn.localmcp.quietphoenix.top";
+export const DEFAULT_CN_RELEASE_MIRROR_ORIGIN = "";
 const MAX_REDIRECTS = 5;
 
 const ALLOWED_GITHUB_REDIRECT_HOSTS = new Set([
-  "dl-cn.localmcp.quietphoenix.top",
   "dl.localmcp.net",
   "github.com",
   "objects.githubusercontent.com",
@@ -136,7 +135,7 @@ export function isAllowedGitHubReleaseUrl(rawUrl, { isInitial = false, mirrors =
     if (host === "github.com") {
       return rawPath.startsWith(`/${ANDROID_UPDATE_REPO}/releases/`);
     }
-    if (host === "dl.localmcp.net" || host === "dl-cn.localmcp.quietphoenix.top") {
+    if (host === "dl.localmcp.net") {
       return rawPath.startsWith("/releases/") && rawPath.length > "/releases/".length;
     }
     if (isInitial) {

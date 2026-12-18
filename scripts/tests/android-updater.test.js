@@ -824,7 +824,6 @@ test("Android updater generator, proxy, and Kotlin AppUpdater prioritize dl-cn E
     outPath: manifestFile,
   });
   assert.deepEqual(generated.mirrors, [
-    "https://dl-cn.localmcp.quietphoenix.top",
     "https://gh-proxy.example/https://github.com",
   ]);
   const verified = verifyAndroidVersionManifestAgainstApk(manifestFile, apkFile, { expectedChannel: "preview" });
@@ -839,7 +838,6 @@ test("Android updater generator, proxy, and Kotlin AppUpdater prioritize dl-cn E
   assert.deepEqual(apkCandidates, [
     "https://eo-alt.example/releases/download/preview/LocalMCP-android-preview.apk",
     "https://gh-proxy.example/https://github.com/ssesweb/local-mcp/releases/download/preview/LocalMCP-android-preview.apk",
-    "https://dl-cn.localmcp.quietphoenix.top/releases/download/preview/LocalMCP-android-preview.apk",
     "https://dl.localmcp.net/releases/download/preview/LocalMCP-android-preview.apk",
     ANDROID_UPDATE_CHANNELS.preview.apkUrl,
   ]);
@@ -857,7 +855,7 @@ test("Android updater generator, proxy, and Kotlin AppUpdater prioritize dl-cn E
     isAllowedGitHubReleaseUrl("https://dl-cn.localmcp.quietphoenix.top/releases/download/preview/LocalMCP-android-preview.apk", {
       isInitial: true,
     }),
-    true
+    false
   );
   assert.equal(
     isAllowedGitHubReleaseUrl("https://eo-alt.example/releases/download/preview/LocalMCP-android-preview.apk", {
@@ -908,15 +906,14 @@ test("Android updater generator, proxy, and Kotlin AppUpdater prioritize dl-cn E
   assert.deepEqual(apkRes.buffer, apkBytes);
   assert.deepEqual(hits, [
     "https://dl.localmcp.net/releases/download/preview/android-version.json",
-    "https://dl-cn.localmcp.quietphoenix.top/releases/download/preview/LocalMCP-android-preview.apk",
     "https://gh-proxy.example/https://github.com/ssesweb/local-mcp/releases/download/preview/LocalMCP-android-preview.apk",
     "https://dl.localmcp.net/releases/download/preview/LocalMCP-android-preview.apk",
   ]);
 
   // 5. Kotlin AppUpdater and all 3 Android workflows satisfy CN EdgeOne + dynamic mirrors + SSRF contract
   const updaterKt = readRepoFile("android/app/src/main/java/net/localmcp/mobile/AppUpdater.kt");
-  assert.match(updaterKt, /"dl-cn\.localmcp\.quietphoenix\.top"/);
-  assert.match(updaterKt, /CN_RELEASE_MIRROR_ORIGIN\s*=\s*"https:\/\/dl-cn\.localmcp\.quietphoenix\.top"/);
+  assert.doesNotMatch(updaterKt, /"dl-cn\.localmcp\.quietphoenix\.top"/);
+  assert.match(updaterKt, /CN_RELEASE_MIRROR_ORIGIN\s*=\s*""/);
   assert.match(updaterKt, /val mirrors:\s*List<String>\s*=\s*emptyList\(\)/);
   assert.match(updaterKt, /private fun isPrivateOrReservedHost\(/);
   assert.match(updaterKt, /fun normalizeMirrorBaseUrl\(/);
