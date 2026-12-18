@@ -116,6 +116,28 @@ async function pickDirectoryDialog(title = "Select Folder") {
   }
 }
 
+async function pickFileDialog(title = "Select File") {
+  if (process.platform !== "win32") return { canceled: true, path: null };
+  const ps = [
+    "Add-Type -AssemblyName System.Windows.Forms;",
+    "$d = New-Object System.Windows.Forms.OpenFileDialog;",
+    `$d.Title = '${String(title).replace(/'/g, "''")}';`,
+    "$d.Filter = 'Markdown & Text (*.md;*.txt)|*.md;*.txt|All files (*.*)|*.*';",
+    "if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.FileName }",
+  ].join(" ");
+  try {
+    const { stdout } = await execFileAsync("powershell.exe", ["-NoProfile", "-STA", "-Command", ps], {
+      windowsHide: false,
+      timeout: 120_000,
+    });
+    const picked = String(stdout || "").trim();
+    if (!picked) return { canceled: true, path: null };
+    return { canceled: false, path: picked };
+  } catch {
+    return { canceled: true, path: null };
+  }
+}
+
 async function applyWindowsStartup(enabled, silent) {
   if (process.platform !== "win32") return;
   const exePath = process.env.LOCALMCP_EXE_PATH || "";
@@ -209,6 +231,9 @@ async function startBridge() {
   });
   runtime.on("usage", (usage) => broadcast("usage", usage));
   runtime.on("toast", (t) => broadcast("toast", t));
+  runtime.on("tunnel-conflict-downgrade", (notice) => {
+    if (notice?.message) broadcast("toast", { message: notice.message, error: true });
+  });
 
   async function handleAction(action, payload = {}) {
     switch (action) {
@@ -351,6 +376,18 @@ async function startBridge() {
         return { ok: true };
       case "reloadMainWindow":
         return { ok: true };
+      case "pickGuideSourceFile":
+        return await pickFileDialog(payload?.title || "Select Guide File");
+      case "getAgentQuotas":
+        return { ok: true, engines: {}, fetchedAt: Date.now() };
+      case "discoverLocalTools":
+        return { ok: true, tools: [] };
+      case "getDiagnosticReport":
+        return {
+          ok: true,
+          report: `LocalMCP ${PKG_VERSION} (${process.platform}/${process.arch}) — dataDir: ${dataDir}`,
+          agentPrompt: "",
+        };
       case "getGlobalPolicy":
         return runtime.getGlobalPolicy?.() || {};
       case "saveGlobalPolicy":

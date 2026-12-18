@@ -215,8 +215,15 @@
     return json.result;
   }
 
+  const detectedPlatform =
+    typeof navigator !== "undefined" && /Mac|Darwin/i.test(navigator.platform || navigator.userAgent || "")
+      ? "darwin"
+      : typeof navigator !== "undefined" && /Linux/i.test(navigator.platform || navigator.userAgent || "")
+      ? "linux"
+      : "win32";
+
   window.mcpDesktop = {
-    platform: "win32",
+    platform: detectedPlatform,
     arch: "x64",
     invoke,
     cancelUpdateDownload: () => Promise.resolve({ ok: true }),
