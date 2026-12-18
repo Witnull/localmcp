@@ -163,22 +163,13 @@ test("local desktop serves MCP without a tunnel and rejects foreign HTTP origins
     const client = new Client({ name: "local-mode-test", version: "1" });
     try {
       await client.connect(new StreamableHTTPClientTransport(new URL(state.connectorUrl)));
-      await client.callTool({ name: "agent_register", arguments: { agent_id: "mesh-fixture", engine: "custom", delivery_mode: "inbox" } });
-      const agents = await client.callTool({ name: "agent_list", arguments: {} });
-      assert.ok(agents.structuredContent.engines.some(engine => engine.engine === "dsh"));
-      assert.ok(agents.structuredContent.engines.some(engine => engine.engine === "workbuddy"));
+      const statusRes = await client.callTool({ name: "computer_status", arguments: {} });
+      assert.ok(!statusRes.isError);
+      const listRes = await client.listTools();
+      assert.equal(listRes.tools.length, process.platform === "win32" ? 16 : 15);
+      assert.ok(listRes.tools.some(t => t.name === "batch_search"));
+      assert.ok(listRes.tools.some(t => t.name === "git_status_diff"));
     } finally { await client.close(); }
-    installMesh(dir, [], dir);
-    const script = path.join(dir, "localmcp-mesh", "mesh.mjs");
-    const meshCall = (...args) => JSON.parse(execFileSync(process.execPath, [script, ...args], {
-      env: { ...process.env, LOCALMCP_URL: state.connectorUrl }, encoding: "utf8", timeout: 8000, windowsHide: true,
-    }));
-    assert.ok(meshCall("list").engines.some(engine => engine.engine === "dsh"));
-    const receipt = meshCall("dispatch", "mesh-fixture", "temporary inbox check");
-    assert.ok(receipt.task.taskId);
-    const result = meshCall("result", receipt.task.taskId);
-    assert.equal(result.task.taskId, receipt.task.taskId);
-    uninstallMesh(dir, dir);
     await manager.setWorkspaceRoots([]);
     const admin = await fetch(endpoint + "/__local_admin/state", { headers: { "x-secret-key": manager.sessionSecret } });
     assert.deepEqual((await admin.json()).allowedRoots, []);
@@ -256,9 +247,8 @@ test("ChatGPT secret-key mode strips mixed-auth securitySchemes while blocking u
     });
     assert.equal(listClassic.status, 200);
     const toolsClassic = (await listClassic.json()).result.tools;
-    const expectedPlatformToolCount = process.platform === "win32" ? 29 : process.platform === "darwin" ? 24 : 23;
+    const expectedPlatformToolCount = process.platform === "win32" ? 16 : 15;
     assert.equal(toolsClassic.length, expectedPlatformToolCount);
-    assert.equal(toolsClassic.some(tool => tool.name === "run_applescript"), process.platform === "darwin");
     assert.equal(toolsClassic.some(tool => tool.name === "run_powershell"), process.platform === "win32");
     assert.ok(toolsClassic.every(tool => tool._meta?.securitySchemes === undefined));
     assert.ok(toolsClassic.every(tool => tool.inputSchema?.properties?.control_pin === undefined));
@@ -829,10 +819,10 @@ test("transport caller identification via Mcp-Session-Id/query/header, audit log
     assert.ok(JSON.stringify(tools).length < 16000);
     const statusTool = tools.find((item) => item.name === "computer_status");
     assert.deepEqual(Object.keys(statusTool.inputSchema.properties), ["includeSkillDetails"]);
-    const dispatchTool = tools.find((item) => item.name === "agent_dispatch");
-    assert.ok(dispatchTool.inputSchema.properties.from_agent.description);
-    assert.ok(dispatchTool.inputSchema.properties.from_session);
-    assert.ok(dispatchTool.inputSchema.properties.reply_to);
+    const batchSearchTool = tools.find((item) => item.name === "batch_search");
+    assert.ok(batchSearchTool?.inputSchema?.properties?.queries);
+    const applyEditsTool = tools.find((item) => item.name === "apply_edits");
+    assert.ok(applyEditsTool?.inputSchema?.properties?.edits);
 
     // 5. Hub auto-fills caller into agent_dispatch & agent_notify and stamps message delivery headers
     const pushedMessages = [];
