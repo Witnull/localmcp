@@ -392,7 +392,7 @@ export function createDevFastTools({ config, auth }) {
               ],
             },
           },
-          concurrency: { type: "integer", minimum: 1, maximum: 6 },
+          concurrency: { type: "integer", minimum: 1, maximum: 12 },
           timeoutSec: { type: "integer", minimum: 1, maximum: 120 },
           outputMode: { type: "string", enum: ["compact", "full"] },
           maxChars: { type: "integer", minimum: 500, maximum: 60000 },

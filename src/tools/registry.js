@@ -349,6 +349,7 @@ export function createToolRegistry({
         authKind: authContext?.kind || "anonymous",
         durationMs: Date.now() - started,
         ...(callerId ? { caller: callerId } : {}),
+        error: String(msg || "").slice(0, 160),
       });
       return errorResult(new Error(msg));
     }
@@ -376,6 +377,9 @@ export function createToolRegistry({
         }
       }
       const auditExtra = summarizeAuditArgs(toolName, argsToValidate);
+      const resultError = result?.isError
+        ? String(result?.content?.find((c) => c?.type === "text")?.text || "Tool returned error").slice(0, 160)
+        : "";
       await audit.record({
         tool: toolName,
         ok: !result?.isError,
@@ -383,6 +387,7 @@ export function createToolRegistry({
         durationMs: Date.now() - started,
         ...(callerId ? { caller: callerId } : {}),
         ...auditExtra,
+        ...(resultError ? { error: resultError } : {}),
       });
       return result;
     } catch (error) {

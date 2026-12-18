@@ -35,11 +35,18 @@ export function boundExistingLog(file) {
 export function appendLog(file, data, { wholeRecord = false } = {}) {
   const bytes = Buffer.isBuffer(data) ? data : Buffer.from(data);
   if (wholeRecord && bytes.length > logLimit) return;
-  let curSize = size(file);
+  const entry = getTrackedEntry(file);
+  if (entry.writesSinceStat >= 32) {
+    entry.bytes = size(file);
+    entry.writesSinceStat = 0;
+  }
+  let curSize = entry.bytes;
   if (curSize > logLimit) {
     fs.truncateSync(file, logLimit);
     fs.renameSync(file, file + ".1");
     curSize = 0;
+    entry.bytes = 0;
+    entry.writesSinceStat = 0;
   }
   for (let offset = 0; offset < bytes.length; offset += logLimit) {
     const chunk = bytes.subarray(offset, offset + logLimit);
@@ -53,6 +60,8 @@ export function appendLog(file, data, { wholeRecord = false } = {}) {
     fs.appendFileSync(file, chunk, { mode: 0o600 });
     curSize += chunk.length;
   }
+  entry.bytes = curSize;
+  entry.writesSinceStat += 1;
 }
 
 export function redirectDaemonLog(file) {

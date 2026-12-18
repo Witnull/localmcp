@@ -17812,7 +17812,7 @@ async function runChecks(input, budgetMs = 150 * 1e3) {
 		isError: true
 	};
 	const failFast = input.failFast === true;
-	const concurrency = clampInt(input.concurrency, 1, 8, 4);
+	const concurrency = clampInt(input.concurrency, 1, 12, 6);
 	const defaultTimeoutSec = clampInt(input.timeoutSec, 1, 150, 60);
 	const outputMode = input.outputMode === "full" ? "full" : "compact";
 	const maxChars = clampInt(input.maxChars, 500, DEFAULT_INLINE_MAX_BYTES, 8e3);
