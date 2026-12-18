@@ -6,6 +6,137 @@
   const tauriInvoke = window.__TAURI_INTERNALS__?.invoke?.bind(window.__TAURI_INTERNALS__) || null;
   let bridgeInfoPromise = null;
 
+  const BOOT_TIPS = [
+    "Tip: First launch unpacks Node & cloudflared once — subsequent launches start in ~2 seconds.",
+    "Tip: Closing the window minimizes LocalMCP to your system tray so your tunnel stays online.",
+    "Tip: Run with --uninstall (or --uninstall --purge) anytime for a clean removal.",
+  ];
+
+  function createBootOverlay() {
+    if (!tauriInvoke || typeof document === "undefined") return null;
+    let el = document.getElementById("localmcp-boot-overlay");
+    if (el) return el;
+
+    el = document.createElement("div");
+    el.id = "localmcp-boot-overlay";
+    el.style.cssText = [
+      "position:fixed", "inset:0", "z-index:2147483647",
+      "display:flex", "flex-direction:column", "align-items:center", "justify-content:center",
+      "background:#0b0f17", "color:#e5e7eb", "font-family:system-ui,-apple-system,Segoe UI,sans-serif",
+      "padding:24px", "text-align:center", "transition:opacity 200ms ease",
+    ].join(";");
+
+    const card = document.createElement("div");
+    card.style.cssText = "width:min(420px,90vw);display:flex;flex-direction:column;gap:14px;align-items:center;";
+
+    const title = document.createElement("div");
+    title.textContent = "LocalMCP";
+    title.style.cssText = "font-size:20px;font-weight:600;letter-spacing:0.01em;color:#f8fafc;";
+
+    const msg = document.createElement("div");
+    msg.id = "localmcp-boot-msg";
+    msg.textContent = "Starting LocalMCP...";
+    msg.style.cssText = "font-size:13px;color:#94a3b8;min-height:20px;";
+
+    const barWrap = document.createElement("div");
+    barWrap.style.cssText = "width:100%;height:6px;background:#1e293b;border-radius:999px;overflow:hidden;";
+    const barFill = document.createElement("div");
+    barFill.id = "localmcp-boot-bar";
+    barFill.style.cssText = "width:8%;height:100%;background:#3b82f6;border-radius:999px;transition:width 180ms ease;";
+    barWrap.appendChild(barFill);
+
+    const pct = document.createElement("div");
+    pct.id = "localmcp-boot-pct";
+    pct.textContent = "5%";
+    pct.style.cssText = "font-size:11px;color:#64748b;font-variant-numeric:tabular-nums;";
+
+    const tip = document.createElement("div");
+    tip.id = "localmcp-boot-tip";
+    tip.textContent = BOOT_TIPS[0];
+    tip.style.cssText = "font-size:12px;color:#64748b;margin-top:8px;line-height:1.45;max-width:380px;";
+
+    const errBox = document.createElement("pre");
+    errBox.id = "localmcp-boot-err";
+    errBox.style.cssText = "display:none;width:100%;margin-top:8px;padding:10px;border-radius:8px;background:#2a1215;color:#fca5a5;font-size:11px;text-align:left;white-space:pre-wrap;word-break:break-word;max-height:160px;overflow:auto;";
+
+    card.append(title, msg, barWrap, pct, tip, errBox);
+    el.appendChild(card);
+
+    const attach = () => {
+      if (document.body && !document.getElementById("localmcp-boot-overlay")) {
+        document.body.appendChild(el);
+      }
+    };
+    if (document.body) attach();
+    else window.addEventListener("DOMContentLoaded", attach, { once: true });
+
+    let tipIdx = 0;
+    const tipTimer = setInterval(() => {
+      if (!document.getElementById("localmcp-boot-overlay")) {
+        clearInterval(tipTimer);
+        return;
+      }
+      tipIdx = (tipIdx + 1) % BOOT_TIPS.length;
+      const tipEl = document.getElementById("localmcp-boot-tip");
+      if (tipEl) tipEl.textContent = BOOT_TIPS[tipIdx];
+    }, 3500);
+
+    return el;
+  }
+
+  function updateBootOverlay({ message, percent, error }) {
+    createBootOverlay();
+    const msgEl = document.getElementById("localmcp-boot-msg");
+    const barEl = document.getElementById("localmcp-boot-bar");
+    const pctEl = document.getElementById("localmcp-boot-pct");
+    const errEl = document.getElementById("localmcp-boot-err");
+    if (msgEl && message) msgEl.textContent = message;
+    if (barEl && typeof percent === "number") barEl.style.width = `${Math.max(5, Math.min(100, percent))}%`;
+    if (pctEl && typeof percent === "number") pctEl.textContent = `${Math.max(0, Math.min(100, percent))}%`;
+    if (errEl && error) {
+      errEl.style.display = "block";
+      errEl.textContent = String(error);
+      if (barEl) barEl.style.background = "#ef4444";
+    }
+  }
+
+  function removeBootOverlay() {
+    const el = document.getElementById("localmcp-boot-overlay");
+    if (!el) return;
+    el.style.opacity = "0";
+    setTimeout(() => el.remove(), 220);
+  }
+
+  async function waitForTauriBridge() {
+    createBootOverlay();
+    const deadline = Date.now() + 120_000;
+    while (Date.now() < deadline) {
+      let status = null;
+      try {
+        status = await tauriInvoke("get_boot_status");
+      } catch (err) {
+        updateBootOverlay({ message: "Waiting for LocalMCP shell...", percent: 10, error: err?.message || String(err) });
+        throw err;
+      }
+      if (status) {
+        updateBootOverlay(status);
+        if (status.stage === "error") {
+          throw new Error(status.error || status.message || "LocalMCP failed to start");
+        }
+        if (status.stage === "ready" && status.bridge?.port && status.bridge?.token) {
+          const resolved = { baseUrl: `http://127.0.0.1:${status.bridge.port}`, token: status.bridge.token };
+          window.__LOCALMCP_BRIDGE__ = resolved;
+          removeBootOverlay();
+          return resolved;
+        }
+      }
+      await new Promise((r) => setTimeout(r, 120));
+    }
+    const err = new Error("Timed out waiting for LocalMCP bridge to start");
+    updateBootOverlay({ message: "Startup timed out", percent: 100, error: err.message });
+    throw err;
+  }
+
   async function resolveBridge() {
     if (window.__LOCALMCP_BRIDGE__?.baseUrl && window.__LOCALMCP_BRIDGE__?.token) {
       return window.__LOCALMCP_BRIDGE__;
@@ -18,14 +149,12 @@
     }
     if (tauriInvoke) {
       if (!bridgeInfoPromise) {
-        bridgeInfoPromise = tauriInvoke("get_bridge_info");
+        bridgeInfoPromise = waitForTauriBridge().catch((err) => {
+          bridgeInfoPromise = null;
+          throw err;
+        });
       }
-      const info = await bridgeInfoPromise;
-      if (info?.port && info?.token) {
-        const resolved = { baseUrl: `http://127.0.0.1:${info.port}`, token: info.token };
-        window.__LOCALMCP_BRIDGE__ = resolved;
-        return resolved;
-      }
+      return await bridgeInfoPromise;
     }
     throw new Error("LocalMCP bridge not available");
   }

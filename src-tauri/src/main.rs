@@ -6,7 +6,8 @@ use std::fs;
 use std::io::{BufRead, BufReader, Cursor};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
+use std::thread;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Manager, RunEvent, State, WindowEvent};
@@ -29,9 +30,26 @@ struct BridgeInfo {
     token: String,
 }
 
+#[derive(Clone, Serialize)]
+struct BootStatus {
+    stage: String,
+    message: String,
+    percent: u8,
+    bridge: Option<BridgeInfo>,
+    error: Option<String>,
+}
+
 struct AppState {
-    bridge: BridgeInfo,
-    child: Mutex<Option<Child>>,
+    boot: Arc<Mutex<BootStatus>>,
+    child: Arc<Mutex<Option<Child>>>,
+}
+
+fn set_boot_progress(boot: &Arc<Mutex<BootStatus>>, stage: &str, message: impl Into<String>, percent: u8) {
+    if let Ok(mut s) = boot.lock() {
+        s.stage = stage.to_string();
+        s.message = message.into();
+        s.percent = percent;
+    }
 }
 
 fn resolve_data_dir() -> PathBuf {
@@ -116,22 +134,34 @@ fn run_clean_uninstall(purge_all: bool) {
     }
 }
 
-fn ensure_runtime_extracted(data_dir: &Path) -> Result<PathBuf, String> {
+fn ensure_runtime_extracted(data_dir: &Path, boot: &Arc<Mutex<BootStatus>>) -> Result<PathBuf, String> {
     let hash = RUNTIME_HASH.trim();
     let runtime_root = data_dir.join("runtime");
     let target_dir = runtime_root.join(hash);
     let ready_marker = target_dir.join(".ready");
 
     if ready_marker.exists() {
+        set_boot_progress(boot, "starting", "Runtime cached — starting local MCP bridge...", 75);
         return Ok(target_dir);
     }
 
+    set_boot_progress(boot, "extracting", "First launch: preparing runtime directory...", 5);
     fs::create_dir_all(&target_dir).map_err(|e| format!("Failed creating runtime dir: {e}"))?;
 
     let reader = Cursor::new(RUNTIME_ZIP);
     let mut archive = zip::ZipArchive::new(reader).map_err(|e| format!("Invalid embedded runtime zip: {e}"))?;
+    let total = archive.len().max(1);
 
     for i in 0..archive.len() {
+        if i % 25 == 0 || i + 1 == total {
+            let pct = 5 + ((i * 70) / total) as u8;
+            set_boot_progress(
+                boot,
+                "extracting",
+                format!("First launch: unpacking runtime ({} / {} files)...", i + 1, total),
+                pct.min(75),
+            );
+        }
         let mut file = archive.by_index(i).map_err(|e| format!("Zip entry error: {e}"))?;
         let Some(rel_path) = file.enclosed_name() else {
             continue;
@@ -217,6 +247,16 @@ fn spawn_node_bridge(runtime_dir: &Path, data_dir: &Path) -> Result<(Child, Brid
                 serde_json::from_str(json_part).map_err(|e| format!("Invalid bridge ready JSON: {e}"))?;
             let port = val["port"].as_u64().ok_or("Missing bridge port")? as u16;
             let token = val["token"].as_str().ok_or("Missing bridge token")?.to_string();
+            // Keep draining stdout in the background so Node never stalls on a full pipe
+            thread::spawn(move || {
+                let mut sink = String::new();
+                while let Ok(n) = reader.read_line(&mut sink) {
+                    if n == 0 {
+                        break;
+                    }
+                    sink.clear();
+                }
+            });
             return Ok((child, BridgeInfo { port, token }));
         }
     }
@@ -226,8 +266,23 @@ fn spawn_node_bridge(runtime_dir: &Path, data_dir: &Path) -> Result<(Child, Brid
 }
 
 #[tauri::command]
-fn get_bridge_info(state: State<'_, AppState>) -> BridgeInfo {
-    state.bridge.clone()
+fn get_boot_status(state: State<'_, AppState>) -> BootStatus {
+    state
+        .boot
+        .lock()
+        .map(|s| s.clone())
+        .unwrap_or(BootStatus {
+            stage: "error".to_string(),
+            message: "State lock error".to_string(),
+            percent: 0,
+            bridge: None,
+            error: Some("State lock error".to_string()),
+        })
+}
+
+#[tauri::command]
+fn get_bridge_info(state: State<'_, AppState>) -> Option<BridgeInfo> {
+    state.boot.lock().ok().and_then(|s| s.bridge.clone())
 }
 
 #[tauri::command]
@@ -263,15 +318,26 @@ fn main() {
     let data_dir = resolve_data_dir();
     let _ = fs::create_dir_all(&data_dir);
 
-    let runtime_dir = ensure_runtime_extracted(&data_dir).expect("Failed to prepare LocalMCP runtime");
-    let (child, bridge) = spawn_node_bridge(&runtime_dir, &data_dir).expect("Failed to start LocalMCP bridge");
+    let boot_state = Arc::new(Mutex::new(BootStatus {
+        stage: "init".to_string(),
+        message: "Starting LocalMCP...".to_string(),
+        percent: 5,
+        bridge: None,
+        error: None,
+    }));
+    let child_state: Arc<Mutex<Option<Child>>> = Arc::new(Mutex::new(None));
+
+    let boot_bg = Arc::clone(&boot_state);
+    let child_bg = Arc::clone(&child_state);
+    let data_dir_bg = data_dir.clone();
 
     let app = tauri::Builder::default()
         .manage(AppState {
-            bridge,
-            child: Mutex::new(Some(child)),
+            boot: boot_state,
+            child: child_state,
         })
         .invoke_handler(tauri::generate_handler![
+            get_boot_status,
             get_bridge_info,
             win_minimize,
             win_toggle_maximize,
@@ -283,6 +349,43 @@ fn main() {
                     let _ = w.hide();
                 }
             }
+
+            // Boot runtime extraction + Node bridge in background so the window opens immediately with live progress
+            thread::spawn(move || {
+                match ensure_runtime_extracted(&data_dir_bg, &boot_bg) {
+                    Ok(runtime_dir) => {
+                        set_boot_progress(&boot_bg, "starting", "Starting local MCP bridge...", 82);
+                        match spawn_node_bridge(&runtime_dir, &data_dir_bg) {
+                            Ok((child, info)) => {
+                                if let Ok(mut guard) = child_bg.lock() {
+                                    *guard = Some(child);
+                                }
+                                if let Ok(mut s) = boot_bg.lock() {
+                                    s.stage = "ready".to_string();
+                                    s.message = "Connected — loading interface...".to_string();
+                                    s.percent = 100;
+                                    s.bridge = Some(info);
+                                    s.error = None;
+                                }
+                            }
+                            Err(e) => {
+                                if let Ok(mut s) = boot_bg.lock() {
+                                    s.stage = "error".to_string();
+                                    s.message = "Failed to start local MCP bridge".to_string();
+                                    s.error = Some(e);
+                                }
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        if let Ok(mut s) = boot_bg.lock() {
+                            s.stage = "error".to_string();
+                            s.message = "Failed to unpack LocalMCP runtime".to_string();
+                            s.error = Some(e);
+                        }
+                    }
+                }
+            });
 
             let show_i = MenuItem::with_id(app, "show", "Open LocalMCP", true, None::<&str>)?;
             let quit_i = MenuItem::with_id(app, "quit", "Quit LocalMCP", true, None::<&str>)?;
