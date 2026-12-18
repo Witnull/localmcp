@@ -110,13 +110,18 @@
   async function waitForTauriBridge() {
     createBootOverlay();
     const deadline = Date.now() + 120_000;
+    let consecutiveIpcErrors = 0;
     while (Date.now() < deadline) {
       let status = null;
       try {
         status = await tauriInvoke("get_boot_status");
+        consecutiveIpcErrors = 0;
       } catch (err) {
-        updateBootOverlay({ message: "Waiting for LocalMCP shell...", percent: 10, error: err?.message || String(err) });
-        throw err;
+        consecutiveIpcErrors += 1;
+        if (consecutiveIpcErrors >= 10) {
+          updateBootOverlay({ message: "Waiting for LocalMCP shell...", percent: 10, error: err?.message || String(err) });
+          throw err;
+        }
       }
       if (status) {
         updateBootOverlay(status);

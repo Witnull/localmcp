@@ -226,13 +226,34 @@ fn spawn_node_bridge(runtime_dir: &Path, data_dir: &Path) -> Result<(Child, Brid
         .env("LOCALMCP_RUNTIME_MODE", "portable")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+        .stderr(Stdio::piped());
 
     #[cfg(target_os = "windows")]
     cmd.creation_flags(CREATE_NO_WINDOW);
 
     let mut child = cmd.spawn().map_err(|e| format!("Failed spawning node bridge: {e}"))?;
     let stdout = child.stdout.take().ok_or("Missing bridge stdout")?;
+    let stderr = child.stderr.take();
+    let stderr_buf: Arc<Mutex<String>> = Arc::new(Mutex::new(String::new()));
+    if let Some(se) = stderr {
+        let buf_clone = Arc::clone(&stderr_buf);
+        thread::spawn(move || {
+            let mut r = BufReader::new(se);
+            let mut l = String::new();
+            while let Ok(n) = r.read_line(&mut l) {
+                if n == 0 {
+                    break;
+                }
+                if let Ok(mut b) = buf_clone.lock() {
+                    if b.len() < 4096 {
+                        b.push_str(&l);
+                    }
+                }
+                l.clear();
+            }
+        });
+    }
+
     let mut reader = BufReader::new(stdout);
     let mut line = String::new();
 
@@ -247,22 +268,24 @@ fn spawn_node_bridge(runtime_dir: &Path, data_dir: &Path) -> Result<(Child, Brid
                 serde_json::from_str(json_part).map_err(|e| format!("Invalid bridge ready JSON: {e}"))?;
             let port = val["port"].as_u64().ok_or("Missing bridge port")? as u16;
             let token = val["token"].as_str().ok_or("Missing bridge token")?.to_string();
-            // Keep draining stdout in the background so Node never stalls on a full pipe
-            thread::spawn(move || {
-                let mut sink = String::new();
-                while let Ok(n) = reader.read_line(&mut sink) {
-                    if n == 0 {
-                        break;
-                    }
-                    sink.clear();
-                }
-            });
-            return Ok((child, BridgeInfo { port, token }));
+            return Ok((child, BridgeInfo { port, token }, reader));
         }
     }
 
     let _ = child.kill();
-    Err("Node bridge exited before reporting ready".to_string())
+    let _ = child.wait();
+    let err_tail = stderr_buf.lock().map(|b| b.trim().to_string()).unwrap_or_default();
+    if !err_tail.is_empty() {
+        Err(format!("Node bridge exited before reporting ready:\n{err_tail}"))
+    } else {
+        Err("Node bridge exited before reporting ready".to_string())
+    }
+}
+
+#[derive(Serialize)]
+struct MaximizeResult {
+    ok: bool,
+    maximized: bool,
 }
 
 #[tauri::command]
@@ -291,14 +314,15 @@ fn win_minimize(window: tauri::Window) {
 }
 
 #[tauri::command]
-fn win_toggle_maximize(window: tauri::Window) -> bool {
-    if window.is_maximized().unwrap_or(false) {
+fn win_toggle_maximize(window: tauri::Window) -> MaximizeResult {
+    let maximized = if window.is_maximized().unwrap_or(false) {
         let _ = window.unmaximize();
         false
     } else {
         let _ = window.maximize();
         true
-    }
+    };
+    MaximizeResult { ok: true, maximized }
 }
 
 #[tauri::command]
@@ -344,19 +368,20 @@ fn main() {
             win_close
         ])
         .setup(move |app| {
-            if start_silent {
+            if !start_silent {
                 if let Some(w) = app.get_webview_window("main") {
-                    let _ = w.hide();
+                    let _ = w.show();
                 }
             }
 
+            let app_handle_bg = app.handle().clone();
             // Boot runtime extraction + Node bridge in background so the window opens immediately with live progress
             thread::spawn(move || {
                 match ensure_runtime_extracted(&data_dir_bg, &boot_bg) {
                     Ok(runtime_dir) => {
                         set_boot_progress(&boot_bg, "starting", "Starting local MCP bridge...", 82);
                         match spawn_node_bridge(&runtime_dir, &data_dir_bg) {
-                            Ok((child, info)) => {
+                            Ok((child, info, mut reader)) => {
                                 if let Ok(mut guard) = child_bg.lock() {
                                     *guard = Some(child);
                                 }
@@ -367,6 +392,17 @@ fn main() {
                                     s.bridge = Some(info);
                                     s.error = None;
                                 }
+                                // Drain stdout and exit Tauri cleanly if the Node bridge exits (e.g. quit / uninstall)
+                                thread::spawn(move || {
+                                    let mut sink = String::new();
+                                    while let Ok(n) = reader.read_line(&mut sink) {
+                                        if n == 0 {
+                                            break;
+                                        }
+                                        sink.clear();
+                                    }
+                                    app_handle_bg.exit(0);
+                                });
                             }
                             Err(e) => {
                                 if let Ok(mut s) = boot_bg.lock() {
@@ -397,6 +433,7 @@ fn main() {
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "show" => {
                         if let Some(w) = app.get_webview_window("main") {
+                            let _ = w.unminimize();
                             let _ = w.show();
                             let _ = w.set_focus();
                         }
@@ -414,6 +451,7 @@ fn main() {
                     } = event
                     {
                         if let Some(w) = tray.app_handle().get_webview_window("main") {
+                            let _ = w.unminimize();
                             let _ = w.show();
                             let _ = w.set_focus();
                         }
@@ -440,7 +478,18 @@ fn main() {
             if let Some(state) = app_handle.try_state::<AppState>() {
                 if let Ok(mut guard) = state.child.lock() {
                     if let Some(mut c) = guard.take() {
+                        #[cfg(target_os = "windows")]
+                        {
+                            let mut tk = Command::new("taskkill.exe");
+                            tk.args(["/PID", &c.id().to_string(), "/T", "/F"])
+                                .stdin(Stdio::null())
+                                .stdout(Stdio::null())
+                                .stderr(Stdio::null())
+                                .creation_flags(CREATE_NO_WINDOW);
+                            let _ = tk.status();
+                        }
                         let _ = c.kill();
+                        let _ = c.wait();
                     }
                 }
             }

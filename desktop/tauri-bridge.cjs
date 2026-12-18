@@ -30,7 +30,7 @@ function resolveDataDir() {
     return path.join(os.homedir(), "Library", "Application Support", "LocalMCP");
   }
   const xdg = process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share");
-  return path.join(xdg, "localmcp");
+  return path.join(xdg, "LocalMCP");
 }
 
 function isSafeExternalUrl(raw) {
@@ -210,14 +210,7 @@ async function startBridge() {
     mode: process.env.LOCALMCP_RUNTIME_MODE || "portable",
   });
 
-  // In-memory ring buffers for instant Logs tab rendering
   const sseClients = new Set();
-  const auditRing = [];
-  const logRing = [];
-  const pushRing = (arr, item, max = 500) => {
-    arr.push(item);
-    if (arr.length > max) arr.splice(0, arr.length - max);
-  };
 
   function broadcast(event, data) {
     if (sseClients.size === 0) return;
@@ -232,18 +225,13 @@ async function startBridge() {
   }
 
   runtime.on("state", (snap) => broadcast("state", snap));
-  runtime.on("audit-event", (entry) => {
-    pushRing(auditRing, entry);
-    broadcast("audit-event", entry);
-  });
-  runtime.on("log-line", (entry) => {
-    pushRing(logRing, entry);
-    broadcast("log-line", entry);
-  });
-  runtime.on("usage", (usage) => broadcast("usage", usage));
-  runtime.on("toast", (t) => broadcast("toast", t));
+  runtime.on("audit-event", (entry) => broadcast("audit-event", entry));
+  runtime.on("log-line", (entry) => broadcast("log-line", entry));
   runtime.on("tunnel-conflict-downgrade", (notice) => {
-    if (notice?.message) broadcast("toast", { message: notice.message, error: true });
+    if (notice?.message) broadcast("toast", { message: notice.message, isError: true });
+  });
+  runtime.on("local-port-changed", (info) => {
+    if (info?.port) broadcast("toast", { message: `Local MCP port switched to ${info.port}`, isError: false });
   });
 
   async function handleAction(action, payload = {}) {
@@ -335,11 +323,42 @@ async function startBridge() {
       case "setSkillPinned":
         return await runtime.setSkillPinned(payload?.name, Boolean(payload?.pinned));
       case "setPrimarySkillDir": {
-        const dirPath = String(payload?.dir || payload?.path || "").trim();
-        runtime.saveSettings({ primarySkillDir: dirPath });
+        const { invalidateDiscoveryCache } = await runtime.importAppModule("src", "core", "context-discovery.js");
+        const { cleanupOwnedMeshEverywhere, meshInstalled } = await runtime.importAppModule("src", "core", "mesh.js");
+        const { uninstallSkillPack } = await runtime.importAppModule("src", "core", "skill-packs.js");
+        const oldPrimary = runtime.settings.primarySkillDir;
+        let dir = "";
+        if (payload?.dir) {
+          dir = String(payload.dir).trim();
+        } else if (!payload?.reset) {
+          const picked = await pickDirectoryDialog("Select Primary Skills Folder");
+          if (picked.canceled || !picked.path) return { canceled: true };
+          dir = picked.path;
+        }
+        const homedir = os.homedir();
+        const prevResolved = path.resolve(oldPrimary || path.join(homedir, ".agents", "skills"));
+        const nextResolved = path.resolve(dir || path.join(homedir, ".agents", "skills"));
+        if (prevResolved !== nextResolved) {
+          if (runtime.settings.autoInjectMesh !== false) {
+            cleanupOwnedMeshEverywhere(runtime.settings.meshDir || oldPrimary, homedir);
+          }
+          for (const packId of runtime.settings.enabledSkillPacks || []) {
+            try {
+              uninstallSkillPack(packId, { primarySkillDir: oldPrimary, homedir });
+            } catch {}
+          }
+        }
+        const meshDir =
+          runtime.settings.autoInjectMesh !== false
+            ? nextResolved
+            : runtime.settings.meshDir || (meshInstalled(oldPrimary) ? prevResolved : "");
+        runtime.saveSettings({ primarySkillDir: dir, meshDir });
+        invalidateDiscoveryCache();
+        runtime.invalidateDiscoverToolsCache({ includeAgentProbes: false });
+        await runtime.discoverLocalTools({ autoSync: true, force: true });
         await runtime.notifyActiveBackendReload?.();
         runtime.emitState();
-        return { ok: true, state: runtime.getSnapshot() };
+        return { canceled: false };
       }
       case "getLogs": {
         const src = String(payload?.source || payload?.channel || "audit");
@@ -371,15 +390,21 @@ async function startBridge() {
             : payload?.which === "audit"
             ? runtime.auditDir || path.join(dataDir, ".mcp-audit")
             : payload?.path || dataDir;
+        if (!target) return { ok: false };
         await openLocalPath(target, { reveal: Boolean(payload?.reveal) });
         return { ok: true };
       }
       case "openDataDir":
         await openLocalPath(dataDir);
         return { ok: true };
-      case "openAuditFile":
-        await openLocalPath(runtime.auditDir || path.join(dataDir, ".mcp-audit"));
+      case "openAuditFile": {
+        const auditDir = runtime.auditDir || path.join(dataDir, ".mcp-audit");
+        const file = path.join(auditDir, "actions.jsonl");
+        fs.mkdirSync(auditDir, { recursive: true });
+        fs.closeSync(fs.openSync(file, "a"));
+        await openLocalPath(file);
         return { ok: true };
+      }
       case "quit":
         setTimeout(() => {
           void runtime.dispose().finally(() => process.exit(0));
@@ -387,22 +412,61 @@ async function startBridge() {
         return { ok: true };
       case "reloadMainWindow":
         return { ok: true };
-      case "pickGuideSourceFile":
-        return await pickFileDialog(payload?.title || "Select Guide File");
-      case "getAgentQuotas":
-        return { ok: true, engines: {}, fetchedAt: Date.now() };
+      case "pickGuideSourceFile": {
+        const picked = await pickFileDialog(payload?.title || "Select Instruction File (.md)");
+        if (picked.canceled || !picked.path) return { canceled: true };
+        runtime.saveSettings({ guideSourceMode: "file", guideSourceFile: picked.path });
+        await runtime.notifyActiveBackendReload?.();
+        runtime.emitState();
+        return {
+          canceled: false,
+          filePath: picked.path,
+          state: runtime.getSnapshot(),
+          preview: await runtime.buildInstructionPreview(),
+        };
+      }
       case "discoverLocalTools":
-        return { ok: true, tools: [] };
-      case "getDiagnosticReport":
+        return await runtime.discoverLocalTools({
+          force: Boolean(payload?.force),
+          autoSync: Boolean(payload?.autoSync),
+        });
+      case "setAutoInjectMesh":
+        return await runtime.setAutoInjectMesh(Boolean(payload?.enabled));
+      case "setSessionEngineEnabled":
+        return await runtime.setSessionEngineEnabled(payload?.engine, Boolean(payload?.enabled));
+      case "launchAgentEngine":
+        return await runtime.launchAgentEngine(payload?.engine);
+      case "getDeviceIcon": {
+        try {
+          const { getDeviceIconState } = require("./device-icon.cjs");
+          return getDeviceIconState();
+        } catch {
+          return { presetId: "terminal", presets: [] };
+        }
+      }
+      case "setDeviceIconPreset": {
+        try {
+          const { setDeviceIconPreset } = require("./device-icon.cjs");
+          return setDeviceIconPreset(payload?.presetId);
+        } catch {
+          return { ok: false };
+        }
+      }
+      case "pickCustomDeviceIcon":
+        return { canceled: true };
+      case "getDiagnosticReport": {
+        const errText = String(payload?.error || "").trim();
         return {
           ok: true,
-          report: `LocalMCP ${PKG_VERSION} (${process.platform}/${process.arch}) — dataDir: ${dataDir}`,
-          agentPrompt: "",
+          report: errText || `LocalMCP ${PKG_VERSION} (${process.platform}/${process.arch}) — dataDir: ${dataDir}`,
+          agentPrompt: errText,
+          platform: process.platform,
         };
+      }
       case "getGlobalPolicy":
-        return runtime.getGlobalPolicy?.() || {};
+        return (await runtime.getGlobalPolicy?.()) || {};
       case "saveGlobalPolicy":
-        return runtime.saveGlobalPolicy?.(payload) || {};
+        return (await runtime.saveGlobalPolicy?.(payload || {})) || {};
       case "cleanCachesAndInjections":
         return await runtime.cleanCachesAndInjections();
       case "factoryReset":
@@ -413,7 +477,11 @@ async function startBridge() {
       case "uninstallApp": {
         const purgeAllData = Boolean(payload?.purgeAllData);
         await applyWindowsStartup(false, false);
+        let prep = {};
         try {
+          if (typeof runtime.prepareUninstall === "function") {
+            prep = (await runtime.prepareUninstall({ purgeAllData })) || {};
+          }
           await runtime.stopSession();
         } catch {}
         const runtimeDir = path.join(dataDir, "runtime");
@@ -422,10 +490,8 @@ async function startBridge() {
         setTimeout(() => {
           void runtime.dispose().finally(() => process.exit(0));
         }, 250);
-        return { ok: true, uninstalling: true };
+        return { ok: true, launched: true, uninstalling: true, ...prep };
       }
-      case "getTailscaleFunnelStatus":
-        return { installed: false, enabled: false };
       case "respondCommunityPrompt":
         return runtime.getSnapshot();
       case "checkUpdates":
@@ -435,7 +501,7 @@ async function startBridge() {
       case "getPeersState":
         return { peers: [], discoveryActive: false };
       default:
-        return { ok: false, unsupported: true, action };
+        throw new Error(`Unknown action: ${action}`);
     }
   }
 

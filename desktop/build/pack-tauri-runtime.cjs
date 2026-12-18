@@ -12,6 +12,18 @@ const OUT_DIR = path.join(ROOT_DIR, "src-tauri", "resources");
 const OUT_ZIP = path.join(OUT_DIR, "runtime-bundle.zip");
 const OUT_HASH = path.join(OUT_DIR, "runtime-hash.txt");
 
+// Explicit allowlist of desktop/ runtime scripts needed by tauri-bridge.cjs & runtime-manager.cjs
+const DESKTOP_RUNTIME_ALLOWLIST = [
+  "tauri-bridge.cjs",
+  "runtime-manager.cjs",
+  "perf-profile.cjs",
+  "tunnel-subdomain.cjs",
+  "device-icon.cjs",
+  "frp-helper.cjs",
+  "tsfunnel-helper.cjs",
+  "hot-updater.cjs",
+];
+
 function copyDirRecursive(src, dest) {
   fs.mkdirSync(dest, { recursive: true });
   for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
@@ -22,8 +34,31 @@ function copyDirRecursive(src, dest) {
   }
 }
 
+function pruneNodeModules(dir) {
+  if (!fs.existsSync(dir)) return;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (/^(__tests__|tests?|docs?|examples?|\.github)$/i.test(entry.name)) {
+        fs.rmSync(full, { recursive: true, force: true });
+      } else {
+        pruneNodeModules(full);
+      }
+    } else if (entry.isFile()) {
+      if (/\.(d\.ts|d\.cts|d\.mts|map|md|markdown)$/i.test(entry.name) || /^(LICENSE|CHANGELOG|HISTORY|AUTHORS)/i.test(entry.name)) {
+        fs.rmSync(full, { force: true });
+      }
+    }
+  }
+}
+
 async function main() {
-  console.log("[pack-tauri-runtime] Preparing standalone runtime bundle...");
+  const nodeMajor = Number(String(process.versions.node || "0").split(".")[0]);
+  if (nodeMajor < 24) {
+    throw new Error(`Node >= 24 is required to pack the Tauri runtime (current: v${process.versions.node})`);
+  }
+
+  console.log(`[pack-tauri-runtime] Preparing standalone runtime bundle (Node v${process.versions.node})...`);
   fs.rmSync(STAGE_DIR, { recursive: true, force: true });
   fs.mkdirSync(STAGE_DIR, { recursive: true });
   fs.mkdirSync(OUT_DIR, { recursive: true });
@@ -31,24 +66,18 @@ async function main() {
   // 1. Copy src/
   copyDirRecursive(path.join(ROOT_DIR, "src"), path.join(STAGE_DIR, "src"));
 
-  // 2. Copy desktop runtime scripts (exclude renderer-src, renderer-dist, build)
+  // 2. Copy only required desktop runtime scripts (no Electron main.cjs/preload.cjs or build scripts)
   const stageDesktop = path.join(STAGE_DIR, "desktop");
   fs.mkdirSync(stageDesktop, { recursive: true });
-  for (const entry of fs.readdirSync(path.join(ROOT_DIR, "desktop"), { withFileTypes: true })) {
-    if (!entry.isFile()) continue;
-    if (!/\.(cjs|mjs|js|ps1|json)$/i.test(entry.name)) continue;
-    fs.copyFileSync(path.join(ROOT_DIR, "desktop", entry.name), path.join(stageDesktop, entry.name));
+  for (const file of DESKTOP_RUNTIME_ALLOWLIST) {
+    const srcFile = path.join(ROOT_DIR, "desktop", file);
+    if (fs.existsSync(srcFile)) {
+      fs.copyFileSync(srcFile, path.join(stageDesktop, file));
+    }
   }
 
-  // 3. Write prod-only package.json & install prod dependencies only (no Electron/Vite/devDeps)
-  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, "package.json"), "utf8"));
-  const prodPkg = {
-    name: pkg.name,
-    version: pkg.version,
-    type: pkg.type,
-    dependencies: pkg.dependencies,
-  };
-  fs.writeFileSync(path.join(STAGE_DIR, "package.json"), JSON.stringify(prodPkg, null, 2) + "\n", "utf8");
+  // 3. Copy package.json + package-lock.json intact so npm ci --omit=dev never hits lockfile mismatch
+  fs.copyFileSync(path.join(ROOT_DIR, "package.json"), path.join(STAGE_DIR, "package.json"));
   if (fs.existsSync(path.join(ROOT_DIR, "package-lock.json"))) {
     fs.copyFileSync(path.join(ROOT_DIR, "package-lock.json"), path.join(STAGE_DIR, "package-lock.json"));
   }
@@ -60,6 +89,7 @@ async function main() {
     shell: process.platform === "win32",
   });
   fs.rmSync(path.join(STAGE_DIR, "package-lock.json"), { force: true });
+  pruneNodeModules(path.join(STAGE_DIR, "node_modules"));
 
   // 4. Bundle node and cloudflared into bin/
   const binDir = path.join(STAGE_DIR, "bin");
@@ -75,33 +105,39 @@ async function main() {
   try {
     const cfBin = await ensureCloudflaredBinary({ rootDir: ROOT_DIR, platform: process.platform, arch: process.arch });
     const cfPath = typeof cfBin === "string" ? cfBin : cfBin?.path || cfBin?.binPath;
-    if (cfPath && fs.existsSync(cfPath)) {
-      const cfDest = path.join(binDir, process.platform === "win32" ? "cloudflared.exe" : "cloudflared");
-      fs.copyFileSync(cfPath, cfDest);
-      if (process.platform !== "win32") {
-        fs.chmodSync(cfDest, 0o755);
-      }
-      console.log(`[pack-tauri-runtime] Bundled ${path.basename(cfDest)} from ${cfPath}`);
+    if (!cfPath || !fs.existsSync(cfPath)) {
+      throw new Error("cloudflared binary path missing after ensureCloudflaredBinary");
     }
+    const cfDest = path.join(binDir, process.platform === "win32" ? "cloudflared.exe" : "cloudflared");
+    fs.copyFileSync(cfPath, cfDest);
+    if (process.platform !== "win32") {
+      fs.chmodSync(cfDest, 0o755);
+    }
+    console.log(`[pack-tauri-runtime] Bundled ${path.basename(cfDest)} from ${cfPath}`);
   } catch (err) {
+    if (process.env.CI) {
+      throw new Error(`Failed to bundle cloudflared in CI: ${err?.message || err}`);
+    }
     console.warn(`[pack-tauri-runtime] Warning: could not bundle cloudflared: ${err?.message || err}`);
   }
 
   // 5. Compress stage dir to runtime-bundle.zip
   fs.rmSync(OUT_ZIP, { force: true });
   if (process.platform === "win32") {
+    const escStage = STAGE_DIR.replace(/'/g, "''");
+    const escOut = OUT_ZIP.replace(/'/g, "''");
     execFileSync(
       "powershell.exe",
       [
         "-NoProfile",
         "-NonInteractive",
         "-Command",
-        `Compress-Archive -Path '${STAGE_DIR}\\*' -DestinationPath '${OUT_ZIP}' -CompressionLevel Optimal -Force`,
+        `Compress-Archive -Path '${escStage}\\*' -DestinationPath '${escOut}' -CompressionLevel Optimal -Force`,
       ],
       { stdio: "inherit", windowsHide: true }
     );
   } else {
-    execFileSync("zip", ["-rq", "-9", OUT_ZIP, "."], { cwd: STAGE_DIR, stdio: "inherit" });
+    execFileSync("zip", ["-rqy", "-9", OUT_ZIP, "."], { cwd: STAGE_DIR, stdio: "inherit" });
   }
 
   const zipBuf = fs.readFileSync(OUT_ZIP);

@@ -36,7 +36,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: "24"
           cache: "npm"
 
       - name: Setup Rust stable
@@ -49,6 +49,11 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Run syntax check & curated 16-tool tests
+        run: |
+          node scripts/check.js
+          node --test scripts/tests/dev-fast-tools.test.js
 
       - name: Build Desktop UI
         run: npm run desktop:ui
@@ -76,9 +81,19 @@ jobs:
           path: dist-out/*
           if-no-files-found: error
 
+  release-unix:
+    needs: build-unix
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all Unix artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist-all
+          merge-multiple: true
+
       - name: Publish to rolling release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest-unix
           name: LocalMCP Standalone (macOS & Linux)
-          files: dist-out/*
+          files: dist-all/*
