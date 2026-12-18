@@ -66,7 +66,6 @@ jobs:
           }
           New-Item -ItemType Directory -Force -Path "release-out" | Out-Null
           Copy-Item $zipPath -Destination "release-out/"
-          Copy-Item $zipPath -Destination "release-out/LocalMCP-win-x64-portable.zip"
           $hashes = Get-FileHash "release-out/LocalMCP-*.zip" -Algorithm SHA256
           $hashes | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Set-Content "release-out/SHA256SUMS.txt" -Encoding UTF8
           Get-Content "release-out/SHA256SUMS.txt"
