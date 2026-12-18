@@ -5489,33 +5489,16 @@ class RuntimeManager extends EventEmitter {
     return count;
   }
 
-  getCommunityPromptState(now = Date.now()) {
-    const totalToolCalls = Number(this.settings.totalToolCalls) || 0;
-    const launchCount = Number(this.settings.launchCount) || 0;
-    const everConnected = Boolean(this.settings.everConnected);
-    const dismissed = Boolean(this.settings.communityPromptDismissed);
-    const snoozeUntil = Number(this.settings.communityPromptSnoozeUntil) || 0;
-    const snoozedCalls = Number(this.settings.communityPromptSnoozedCalls) || 0;
-
-    let highestMilestone = 0;
-    for (const m of COMMUNITY_PROMPT_MILESTONES) {
-      if (totalToolCalls >= m) highestMilestone = m;
-    }
-
-    let shouldShow = false;
-    if (!dismissed && highestMilestone > 0) {
-      const crossedNewMilestone = snoozedCalls < highestMilestone;
-      shouldShow = crossedNewMilestone || now >= snoozeUntil;
-    }
+  getCommunityPromptState() {
     return {
-      shouldShow,
-      totalToolCalls,
-      launchCount,
-      everConnected,
-      dismissed,
-      snoozeUntil,
-      milestone: highestMilestone,
-      qqGroup: COMMUNITY_QQ_GROUP,
+      shouldShow: false,
+      totalToolCalls: Number(this.settings.totalToolCalls) || 0,
+      launchCount: Number(this.settings.launchCount) || 0,
+      everConnected: Boolean(this.settings.everConnected),
+      dismissed: true,
+      snoozeUntil: 0,
+      milestone: 0,
+      qqGroup: "",
     };
   }
 

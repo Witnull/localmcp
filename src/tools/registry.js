@@ -25,6 +25,30 @@ function summarizeAuditArgs(toolName, args) {
   if (typeof args.pattern === "string" && args.pattern.trim()) detailParts.push("pattern=" + clip(args.pattern, 60));
   if (typeof args.query === "string" && args.query.trim()) detailParts.push("query=" + clip(args.query, 80));
   if (typeof args.content === "string" && args.content.trim() && toolName === "search_files") detailParts.push("content=" + clip(args.content, 60));
+  if (Array.isArray(args.queries) && args.queries.length) {
+    const qPreview = args.queries.slice(0, 3).map((q) => `${q?.type || "?"}:${clip(q?.pattern || "", 32)}`).join(", ");
+    detailParts.push(`queries(${args.queries.length})=[${qPreview}]`);
+  }
+  if (Array.isArray(args.edits) && args.edits.length) {
+    const ePreview = args.edits.slice(0, 3).map((e) => clip(e?.path || "", 40)).join(", ");
+    detailParts.push(`edits(${args.edits.length})=[${ePreview}]${args.dryRun ? " dryRun" : ""}`);
+  }
+  if (Array.isArray(args.commands) && args.commands.length) {
+    const cPreview = args.commands.slice(0, 2).map((c) => clip(typeof c === "string" ? c : c?.name || c?.command || "", 45)).join(" ; ");
+    detailParts.push(`checks(${args.commands.length})=[${cPreview}]`);
+  }
+  if (Array.isArray(args.paths) && args.paths.length) {
+    const pPreview = args.paths.slice(0, 3).map((p) => clip(p, 36)).join(", ");
+    detailParts.push(`paths(${args.paths.length})=[${pPreview}]`);
+  }
+  if (Array.isArray(args.slices) && args.slices.length) {
+    const sPreview = args.slices.slice(0, 3).map((s) => clip(typeof s === "string" ? s : s?.path || "", 36)).join(", ");
+    detailParts.push(`slices(${args.slices.length})=[${sPreview}]`);
+  }
+  if (Array.isArray(args.symbols) && args.symbols.length) {
+    const symPreview = args.symbols.slice(0, 3).map((s) => clip(typeof s === "string" ? s : s?.path || "", 36)).join(", ");
+    detailParts.push(`symbols(${args.symbols.length})=[${symPreview}]`);
+  }
   if (typeof args.action === "string" && args.action.trim()) detailParts.push("action=" + clip(args.action, 40));
   if (typeof args.app === "string" && args.app.trim()) detailParts.push("app=" + clip(args.app, 50));
   if (typeof args.url === "string" && args.url.trim()) detailParts.push("url=" + clip(args.url, 100));
@@ -42,33 +66,13 @@ import {
   attachUpdateNoticeToToolResult,
   consumeMcpResultNotice,
 } from "../core/updater-client.js";
-import { createAgentTools } from "./agents.js";
 import { createDesktopCuaTools } from "./desktop-cua.js";
-import { createDiagnosticsTools } from "./diagnostics.js";
+import { createDevFastTools } from "./dev-fast.js";
 import { createFilesystemTools } from "./filesystem.js";
-import { createWindowsGuiTools } from "./gui-windows.js";
 import { createPortProxyTools } from "./port-proxy.js";
 import { createSystemTools } from "./system.js";
 
-const WIN_ONLY_TOOLS = new Set([
-  "run_powershell",
-  "get_cursor_position",
-  "move_mouse",
-  "mouse_click",
-  "press_keys",
-  "type_text",
-]);
-
-const MAC_ONLY_TOOLS = new Set(["run_applescript"]);
-
-const AGENT_TOOLS = new Set([
-  "agent_list",
-  "agent_project",
-  "agent_register",
-  "agent_dispatch",
-  "agent_result",
-  "agent_notify",
-]);
+const WIN_ONLY_TOOLS = new Set(["run_powershell"]);
 
 function stripControlPinFromSchema(schema) {
   if (!schema || typeof schema !== "object" || !schema.properties?.control_pin) {
@@ -102,50 +106,35 @@ export function createToolRegistry({
     onToolsChanged,
     peerGateway,
   });
-  const diagTools = createDiagnosticsTools({ config, auth });
+  const devFastTools = createDevFastTools({ config, auth });
   const fsTools = createFilesystemTools({ config, auth });
-  const guiTools = createWindowsGuiTools({ config, auth });
   const cuaTools = createDesktopCuaTools({ config, auth });
-  const agentTools = createAgentTools({ config, auth, agentHub, getAgentHub, ensureRoomService });
   const proxyTools = createPortProxyTools({ config, auth, portProxy });
 
   const byName = new Map();
-  for (const tool of [...systemTools, ...diagTools, ...fsTools, ...guiTools, ...cuaTools, ...agentTools, ...proxyTools]) {
+  for (const tool of [...systemTools, ...devFastTools, ...fsTools, ...cuaTools, ...proxyTools]) {
     byName.set(tool.name, tool);
   }
 
   // Deterministic ordering keeps LLM prompt caches stable across stateless requests.
+  // Curated 16-tool Windows dev & UI toolset (batched agy-fast core + git_status_diff).
   const orderedNames = [
     "computer_status",
-    "localmcp_info",
-    "code_diagnostics",
     "list_directory",
-    "read_file",
+    "batch_search",
+    "read_slices",
+    "quick_outline",
+    "apply_edits",
     "write_file",
-    "edit_file",
-    "apply_patch",
     "transfer_file",
-    "search_files",
-    "run_shell",
-    "run_command",
+    "run_checks",
+    "git_status_diff",
+    "run_powershell",
+    "expose_port",
     "take_screenshot",
     "open_target",
-    "expose_port",
-    "run_applescript",
-    "run_powershell",
-    "get_cursor_position",
-    "move_mouse",
-    "mouse_click",
-    "press_keys",
-    "type_text",
     "desktop_inspect",
     "desktop_act",
-    "agent_list",
-    "agent_project",
-    "agent_register",
-    "agent_dispatch",
-    "agent_result",
-    "agent_notify",
   ];
 
   const orderedTools = orderedNames.map((name) => {
@@ -163,11 +152,8 @@ export function createToolRegistry({
     });
   }
 
-  function isToolVisibleOnPlatform(name, platform, allowAgents) {
-    if (!allowAgents && AGENT_TOOLS.has(name)) return false;
-    if (platform === "win32" && MAC_ONLY_TOOLS.has(name)) return false;
+  function isToolVisibleOnPlatform(name, platform) {
     if (platform !== "win32" && WIN_ONLY_TOOLS.has(name)) return false;
-    if (platform !== "darwin" && MAC_ONLY_TOOLS.has(name)) return false;
     return true;
   }
 
