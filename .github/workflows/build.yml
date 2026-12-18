@@ -1,0 +1,361 @@
+name: Build LocalMCP
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Build target"
+        type: choice
+        default: all
+        options:
+          - all
+          - windows
+          - macos
+          - android
+          - npm
+      run_tests:
+        description: "Run automated test suite before packaging"
+        type: boolean
+        default: true
+      publish_release:
+        description: "Publish built artifacts to a GitHub Release (uses GITHUB_TOKEN)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: build-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CLOUDFLARED_VERSION: "2026.11.2"
+  RELEASE_FORCE_PINNED_BINS: "1"
+
+jobs:
+  build-windows:
+    if: ${{ github.event_name == 'push' || inputs.target == 'all' || inputs.target == 'windows' }}
+    name: Build Windows x64 (MSI & Portable ZIP)
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build Desktop UI, Web UI & run checks
+        run: |
+          npm run desktop:ui
+          npm run ui:web
+          npm run check
+
+      - name: Run unit tests
+        if: ${{ github.event_name == 'push' || inputs.run_tests != false }}
+        run: npm test
+
+      - name: Build Windows MSI & Portable ZIP
+        run: npm run desktop:release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Stage Windows artifacts & SHA-256 checksums
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ver = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $msiPath = Join-Path "dist-release" "LocalMCP-$ver-win-x64.msi"
+          $zipPath = Join-Path "dist-release" "LocalMCP-$ver-win-x64-portable.zip"
+          foreach ($p in @($msiPath, $zipPath)) {
+            if (-not (Test-Path $p)) { throw "Missing expected artifact: $p" }
+          }
+          New-Item -ItemType Directory -Force -Path "release-out" | Out-Null
+          Copy-Item $msiPath -Destination "release-out/"
+          Copy-Item $zipPath -Destination "release-out/"
+          Copy-Item $msiPath -Destination "release-out/LocalMCP-win-x64.msi"
+          Copy-Item $zipPath -Destination "release-out/LocalMCP-win-x64-portable.zip"
+          $hashes = Get-FileHash "release-out/LocalMCP-*" -Algorithm SHA256
+          $hashes | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Set-Content "release-out/SHA256SUMS-win.txt" -Encoding UTF8
+          Get-Content "release-out/SHA256SUMS-win.txt"
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: localmcp-windows-x64
+          path: release-out/*
+          retention-days: 14
+          if-no-files-found: error
+
+  build-macos:
+    if: ${{ github.event_name == 'push' || inputs.target == 'all' || inputs.target == 'macos' }}
+    name: Build macOS arm64 (DMG & ZIP)
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build Desktop UI, Web UI & run checks
+        run: |
+          npm run desktop:ui
+          npm run ui:web
+          npm run check
+
+      - name: Run unit tests
+        if: ${{ github.event_name == 'push' || inputs.run_tests != false }}
+        run: npm test
+
+      - name: Build macOS arm64 DMG & ZIP
+        run: npm run desktop:release-mac
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Stage macOS artifacts & SHA-256 checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          VER="$(node -p "require('./package.json').version")"
+          DMG_PATH="dist-release/LocalMCP-${VER}-mac-arm64.dmg"
+          ZIP_PATH="dist-release/LocalMCP-${VER}-mac-arm64.zip"
+          test -f "$DMG_PATH"
+          test -f "$ZIP_PATH"
+          mkdir -p release-out
+          cp "$DMG_PATH" "$ZIP_PATH" release-out/
+          cp "$DMG_PATH" "release-out/LocalMCP-mac-arm64.dmg"
+          (cd release-out && shasum -a 256 LocalMCP-* > SHA256SUMS-mac.txt)
+          cat release-out/SHA256SUMS-mac.txt
+
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: localmcp-macos-arm64
+          path: release-out/*
+          retention-days: 14
+          if-no-files-found: error
+
+  build-android:
+    if: ${{ github.event_name == 'push' || inputs.target == 'all' || inputs.target == 'android' }}
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install Node dependencies & sync embedded web assets
+        run: |
+          npm ci
+          npm run ui:web
+          node scripts/sync-android-assets.mjs
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Gradle 8.10.2
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Prepare APK signing keystore
+        id: signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          PKG_VER="$(node -p "require('./package.json').version")"
+          VER_CODE="$(node scripts/generate-android-version.mjs --compute-stable-code "${PKG_VER}")"
+          echo "ANDROID_VERSION_NAME=${PKG_VER}" >> "${GITHUB_ENV}"
+          echo "ANDROID_VERSION_CODE=${VER_CODE}" >> "${GITHUB_ENV}"
+          echo "ANDROID_UPDATE_CHANNEL=stable" >> "${GITHUB_ENV}"
+          echo "version_name=${PKG_VER}" >> "${GITHUB_OUTPUT}"
+
+          KEYSTORE_FILE="${RUNNER_TEMP}/localmcp-release.jks"
+          if [ -n "${ANDROID_KEYSTORE_BASE64}" ]; then
+            printf '%s' "${ANDROID_KEYSTORE_BASE64}" | tr -d '\r\n[:space:]' | base64 --decode > "${KEYSTORE_FILE}"
+            echo "ANDROID_KEYSTORE_PATH=${KEYSTORE_FILE}" >> "${GITHUB_ENV}"
+            echo "ANDROID_KEYSTORE_PASSWORD=${ANDROID_KEYSTORE_PASSWORD}" >> "${GITHUB_ENV}"
+            echo "ANDROID_KEY_ALIAS=${ANDROID_KEY_ALIAS:-localmcp}" >> "${GITHUB_ENV}"
+            echo "ANDROID_KEY_PASSWORD=${ANDROID_KEY_PASSWORD}" >> "${GITHUB_ENV}"
+          else
+            EPHEMERAL_PASS="localmcp-build-signing-2026"
+            keytool -genkeypair -v \
+              -keystore "${KEYSTORE_FILE}" \
+              -storetype PKCS12 \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -alias localmcp \
+              -storepass "${EPHEMERAL_PASS}" \
+              -keypass "${EPHEMERAL_PASS}" \
+              -dname "CN=LocalMCP, OU=Mobile, O=LocalMCP, C=US"
+            echo "ANDROID_KEYSTORE_PATH=${KEYSTORE_FILE}" >> "${GITHUB_ENV}"
+            echo "ANDROID_KEYSTORE_PASSWORD=${EPHEMERAL_PASS}" >> "${GITHUB_ENV}"
+            echo "ANDROID_KEY_ALIAS=localmcp" >> "${GITHUB_ENV}"
+            echo "ANDROID_KEY_PASSWORD=${EPHEMERAL_PASS}" >> "${GITHUB_ENV}"
+          fi
+
+      - name: Assemble Release APK
+        working-directory: android
+        run: gradle assembleRelease --no-daemon --stacktrace
+
+      - name: Stage Android APK & SHA-256 checksums
+        env:
+          VER: ${{ steps.signing.outputs.version_name }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-out
+          RAW_APK="android/app/build/outputs/apk/release/app-release.apk"
+          test -f "${RAW_APK}"
+          cp "${RAW_APK}" "release-out/LocalMCP-${VER}-android.apk"
+          cp "${RAW_APK}" "release-out/LocalMCP-android.apk"
+          (cd release-out && sha256sum "LocalMCP-${VER}-android.apk" "LocalMCP-android.apk" > SHA256SUMS-android.txt)
+          cat release-out/SHA256SUMS-android.txt
+
+      - name: Clean up temporary signing keystore
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/localmcp-release.jks"
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: localmcp-android-apk
+          path: release-out/*
+          retention-days: 14
+          if-no-files-found: error
+
+  build-npm-cli:
+    if: ${{ github.event_name == 'push' || inputs.target == 'all' || inputs.target == 'npm' }}
+    name: Pack npm CLI Tarball
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Build Desktop UI, Web UI & run checks
+        run: |
+          npm run desktop:ui
+          npm run ui:web
+          npm run check
+
+      - name: Pack CLI tarball
+        id: cli
+        run: echo "dir=$(node scripts/pack-npm.js)" >> "$GITHUB_OUTPUT"
+
+      - name: Create & smoke-test CLI tarball
+        working-directory: ${{ steps.cli.outputs.dir }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/npm-out"
+          npm pack --pack-destination "$GITHUB_WORKSPACE/npm-out"
+          TGZ_FILE="$(ls "$GITHUB_WORKSPACE/npm-out"/*.tgz | head -n 1)"
+          TEST_PREFIX="$(mktemp -d)"
+          npm install --prefix "$TEST_PREFIX" --no-audit --no-fund "$TGZ_FILE"
+          "$TEST_PREFIX/node_modules/.bin/localmcp" --version
+          "$TEST_PREFIX/node_modules/.bin/localmcp" --help >/dev/null
+          rm -rf "$TEST_PREFIX"
+
+      - name: Upload CLI tarball artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: localmcp-cli-npm
+          path: npm-out/*.tgz
+          retention-days: 14
+          if-no-files-found: error
+
+  publish-github-release:
+    needs: [build-windows, build-macos, build-android, build-npm-cli]
+    if: ${{ always() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.publish_release == true)) }}
+    name: Publish GitHub Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - name: Download built artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: built-artifacts
+
+      - name: Merge checksums & publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PKG_VER="$(node -p "require('./package.json').version")"
+          TAG_NAME="${GITHUB_REF_NAME}"
+          if [ "${GITHUB_EVENT_NAME}" != "push" ]; then
+            TAG_NAME="v${PKG_VER}"
+          fi
+
+          mkdir -p publish-assets
+          find built-artifacts -type f ! -name 'SHA256SUMS-*.txt' -exec cp {} publish-assets/ \;
+          find built-artifacts -type f -name 'SHA256SUMS-*.txt' -exec cat {} + \
+            | tr -d '\r' \
+            | awk 'NF >= 2 && !seen[$2]++ { print $1 "  " $2 }' \
+            | sort -k2 > publish-assets/SHA256SUMS.txt || true
+          ls -la publish-assets/
+
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" publish-assets/* --clobber
+          else
+            gh release create "$TAG_NAME" publish-assets/* \
+              --title "LocalMCP ${TAG_NAME}" \
+              --generate-notes
+          fi

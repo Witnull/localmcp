@@ -1,0 +1,266 @@
+#!/usr/bin/env bash
+# LocalMCP macOS Installer (Desktop bundles Electron 45.6 / Node 24.23; CLI requires Node.js >= 24)
+set -euo pipefail
+
+REPO="ssesweb/local-mcp"
+MIRROR_ORIGIN="${LOCALMCP_MIRROR_URL:-https://dl.localmcp.net}"
+MIRROR_ORIGIN="$(printf '%s' "$MIRROR_ORIGIN" | sed 's#/*$##')"
+case "$(printf '%s' "$MIRROR_ORIGIN" | tr '[:upper:]' '[:lower:]')" in
+  ""|none|off|false|0|disabled)
+    MIRROR_ORIGIN=""
+    ;;
+esac
+
+if [ "$(uname -s)" != "Darwin" ]; then
+  echo "[LocalMCP] This installer is for macOS only." >&2
+  exit 1
+fi
+
+ARCH="$(uname -m)"
+if [ "$ARCH" != "arm64" ]; then
+  echo "[LocalMCP] Currently only Apple Silicon (arm64) desktop builds are published (detected: ${ARCH})." >&2
+  echo "[LocalMCP] You can run the cross-platform CLI via: npx localmcp-cli" >&2
+  exit 1
+fi
+
+echo "[LocalMCP] [1/4] Resolving latest release version..."
+TAG=""
+if [ -n "$MIRROR_ORIGIN" ]; then
+  VER_MIRROR="$(curl -fsSL --connect-timeout 5 --max-time 8 "${MIRROR_ORIGIN}/version.json" 2>/dev/null | sed -nE 's/.*"version"[[:space:]]*:[[:space:]]*"([0-9]+\.[0-9]+\.[0-9]+)".*/\1/p' | head -n 1 || true)"
+  if [ -n "$VER_MIRROR" ]; then
+    TAG="v${VER_MIRROR}"
+  fi
+fi
+if [ -z "$TAG" ]; then
+  FINAL_URL="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/${REPO}/releases/latest" || true)"
+  TAG="$(printf '%s' "$FINAL_URL" | sed -nE 's#.*/releases/tag/(v[0-9]+\.[0-9]+\.[0-9]+).*#\1#p')"
+fi
+if [ -z "$TAG" ]; then
+  VER_FALLBACK="$(curl -fsSL "https://raw.githubusercontent.com/${REPO}/main/version.json" | sed -nE 's/.*"version"[[:space:]]*:[[:space:]]*"([0-9]+\.[0-9]+\.[0-9]+)".*/\1/p' | head -n 1)"
+  if [ -n "$VER_FALLBACK" ]; then
+    TAG="v${VER_FALLBACK}"
+  fi
+fi
+if [ -z "$TAG" ]; then
+  echo "[LocalMCP] Failed to resolve latest release tag." >&2
+  exit 1
+fi
+VER="${TAG#v}"
+
+INSTALLED_PKG="/Applications/LocalMCP.app/Contents/Resources/app/package.json"
+if [ "${LOCALMCP_FORCE_INSTALL:-0}" != "1" ] && [ -f "$INSTALLED_PKG" ] && [ -d "/Applications/LocalMCP.app/Contents/MacOS" ]; then
+  INSTALLED_VER="$(sed -nE 's/.*"version"[[:space:]]*:[[:space:]]*"([0-9]+\.[0-9]+\.[0-9]+)".*/\1/p' "$INSTALLED_PKG" | head -n 1)"
+  if [ "$INSTALLED_VER" = "$VER" ]; then
+    echo "[LocalMCP] Already up to date (v${INSTALLED_VER}); refreshing attributes & launching..."
+    if [ -w "/Applications/LocalMCP.app" ]; then
+      /usr/bin/xattr -cr "/Applications/LocalMCP.app" 2>/dev/null || true
+    fi
+    open "/Applications/LocalMCP.app"
+    exit 0
+  fi
+fi
+
+ZIP_NAME="LocalMCP-${VER}-mac-arm64.zip"
+GH_BASE_URL="https://github.com/${REPO}/releases/download/${TAG}"
+if [ -n "$MIRROR_ORIGIN" ]; then
+  PRIMARY_BASE_URL="${MIRROR_ORIGIN}/releases/download/${TAG}"
+  FALLBACK_BASE_URL="${GH_BASE_URL}"
+else
+  PRIMARY_BASE_URL="${GH_BASE_URL}"
+  FALLBACK_BASE_URL=""
+fi
+
+TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/localmcp-install.XXXXXX")"
+cleanup() {
+  rm -rf "$TMP_DIR"
+}
+trap cleanup EXIT
+
+ZIP_PATH="${TMP_DIR}/${ZIP_NAME}"
+SUMS_PATH="${TMP_DIR}/SHA256SUMS.txt"
+
+race_fastest_base_url() {
+  _a="$1"
+  _b="$2"
+  _probe_file="$3"
+  _win_file="${TMP_DIR}/race-winner.txt"
+  rm -f "$_win_file"
+  ( curl -fsSI --connect-timeout 2 --max-time 3 "${_a}/${_probe_file}" >/dev/null 2>&1 && [ ! -f "$_win_file" ] && printf '%s\n' "$_a" > "$_win_file" ) &
+  _pid_a=$!
+  ( curl -fsSI --connect-timeout 2 --max-time 3 "${_b}/${_probe_file}" >/dev/null 2>&1 && [ ! -f "$_win_file" ] && printf '%s\n' "$_b" > "$_win_file" ) &
+  _pid_b=$!
+  _ticks=0
+  while [ "$_ticks" -lt 30 ]; do
+    if [ -s "$_win_file" ]; then
+      break
+    fi
+    if ! kill -0 "$_pid_a" 2>/dev/null && ! kill -0 "$_pid_b" 2>/dev/null; then
+      break
+    fi
+    sleep 0.1
+    _ticks=$((_ticks + 1))
+  done
+  kill "$_pid_a" "$_pid_b" 2>/dev/null || true
+  wait "$_pid_a" "$_pid_b" 2>/dev/null || true
+  if [ -s "$_win_file" ]; then
+    cat "$_win_file"
+  else
+    printf '%s\n' "$_a"
+  fi
+}
+
+if [ -n "$FALLBACK_BASE_URL" ]; then
+  _fastest_base="$(race_fastest_base_url "$PRIMARY_BASE_URL" "$FALLBACK_BASE_URL" "SHA256SUMS.txt")"
+  if [ "$_fastest_base" = "$FALLBACK_BASE_URL" ]; then
+    _prev_primary="$PRIMARY_BASE_URL"
+    PRIMARY_BASE_URL="$FALLBACK_BASE_URL"
+    FALLBACK_BASE_URL="$_prev_primary"
+  fi
+fi
+
+download_zip_from_url() {
+  _url="$1"
+  _clean="${2:-0}"
+  if [ "$_clean" = "1" ]; then
+    rm -f "$ZIP_PATH"
+    curl -fSL --retry 4 --retry-delay 2 --connect-timeout 15 -o "$ZIP_PATH" "$_url"
+    return $?
+  fi
+  if curl -fSL -C - --retry 4 --retry-delay 2 --connect-timeout 15 -o "$ZIP_PATH" "$_url"; then
+    return 0
+  fi
+  echo "[LocalMCP] Interrupted or 416 resume failure; restarting clean download..."
+  rm -f "$ZIP_PATH"
+  curl -fSL --retry 3 --retry-delay 2 --connect-timeout 15 -o "$ZIP_PATH" "$_url"
+}
+
+download_zip_with_fallback() {
+  _clean="${1:-0}"
+  if download_zip_from_url "${PRIMARY_BASE_URL}/${ZIP_NAME}" "$_clean"; then
+    return 0
+  fi
+  if [ -n "$FALLBACK_BASE_URL" ]; then
+    echo "[LocalMCP] Primary mirror download failed; falling back to GitHub Releases..."
+    download_zip_from_url "${FALLBACK_BASE_URL}/${ZIP_NAME}" "$_clean"
+    return $?
+  fi
+  return 1
+}
+
+echo "[LocalMCP] [2/4] Downloading ${ZIP_NAME} (${TAG})..."
+download_zip_with_fallback 0
+
+EXPECTED_HASH=""
+for _sums_url in "${PRIMARY_BASE_URL}/SHA256SUMS.txt" "${FALLBACK_BASE_URL:+${FALLBACK_BASE_URL}/SHA256SUMS.txt}" "${FALLBACK_BASE_URL:+${FALLBACK_BASE_URL}/SHA256SUMS-mac.txt}" "${PRIMARY_BASE_URL}/SHA256SUMS-mac.txt"; do
+  [ -n "$_sums_url" ] || continue
+  if curl -fsSL --connect-timeout 10 --max-time 20 -o "$SUMS_PATH" "$_sums_url" 2>/dev/null; then
+    EXPECTED_HASH="$(awk -v target="$ZIP_NAME" '$2 == target || $2 == ("*" target) { print tolower($1); exit }' "$SUMS_PATH" || true)"
+    if [ -n "$EXPECTED_HASH" ]; then
+      break
+    fi
+  fi
+done
+
+if [ -n "$EXPECTED_HASH" ]; then
+  echo "[LocalMCP] [3/4] Verifying SHA-256..."
+  ACTUAL_HASH="$(shasum -a 256 "$ZIP_PATH" | awk '{ print tolower($1) }')"
+  if [ "$ACTUAL_HASH" != "$EXPECTED_HASH" ]; then
+    echo "[LocalMCP] Checksum mismatch; cleaning partial archive and retrying cleanly once..."
+    download_zip_with_fallback 1
+    ACTUAL_HASH="$(shasum -a 256 "$ZIP_PATH" | awk '{ print tolower($1) }')"
+    if [ "$ACTUAL_HASH" != "$EXPECTED_HASH" ]; then
+      echo "[LocalMCP] SHA-256 verification failed! Expected ${EXPECTED_HASH}, got ${ACTUAL_HASH}." >&2
+      exit 1
+    fi
+  fi
+else
+  echo "[LocalMCP] Refusing to install without official SHA-256 checksum for ${ZIP_NAME}." >&2
+  exit 1
+fi
+
+if command -v zipinfo >/dev/null 2>&1; then
+  if zipinfo -1 "$ZIP_PATH" | grep -Eq '(^|[\\/])\.\.([\\/]|$)|^/|\\|^[A-Za-z]:'; then
+    echo "[LocalMCP] Unsafe path detected inside archive ${ZIP_NAME}." >&2
+    exit 1
+  fi
+fi
+
+EXTRACT_DIR="${TMP_DIR}/extract"
+mkdir -p "$EXTRACT_DIR"
+echo "[LocalMCP] Extracting app bundle..."
+/usr/bin/ditto -x -k "$ZIP_PATH" "$EXTRACT_DIR"
+
+if find "$EXTRACT_DIR" -type l -print0 | /usr/bin/perl -MCwd=abs_path -e '
+  my $root = abs_path($ARGV[0]);
+  exit 1 unless defined $root;
+  local $/ = "\0";
+  while (my $line = <STDIN>) {
+    chomp $line;
+    next unless length $line;
+    my $t = abs_path($line);
+    if (!defined $t || ($t ne $root && index($t, $root . "/") != 0)) {
+      exit 2;
+    }
+  }
+  exit 0;
+' "$EXTRACT_DIR"; then
+  :
+else
+  echo "[LocalMCP] Symlink escape detected in extracted bundle." >&2
+  exit 1
+fi
+
+SRC_APP="$(find "$EXTRACT_DIR" -maxdepth 2 -name '*.app' -type d | head -n 1)"
+if [ -z "$SRC_APP" ] || [ ! -d "$SRC_APP/Contents/MacOS" ] || [ ! -f "$SRC_APP/Contents/Resources/app/desktop/main.cjs" ]; then
+  echo "[LocalMCP] Invalid .app bundle inside ${ZIP_NAME}." >&2
+  exit 1
+fi
+APP_BASENAME="$(basename "$SRC_APP")"
+TARGET_APP="/Applications/${APP_BASENAME}"
+STAGE_APP="${TARGET_APP}.staging.$$"
+BACKUP_APP="${TARGET_APP}.bak.$$"
+
+osascript -e 'tell application "本地智控" to quit' >/dev/null 2>&1 || true
+osascript -e 'tell application "LocalMCP" to quit' >/dev/null 2>&1 || true
+sleep 1
+
+echo "[LocalMCP] Installing to ${TARGET_APP}..."
+if [ -w "/Applications" ]; then
+  rm -rf "$STAGE_APP" "$BACKUP_APP"
+  /usr/bin/ditto "$SRC_APP" "$STAGE_APP"
+  /usr/bin/xattr -cr "$STAGE_APP" || true
+  if [ -e "$TARGET_APP" ]; then
+    mv "$TARGET_APP" "$BACKUP_APP"
+  fi
+  if mv "$STAGE_APP" "$TARGET_APP"; then
+    rm -rf "$BACKUP_APP"
+  else
+    rm -rf "$TARGET_APP" "$STAGE_APP"
+    if [ -d "$BACKUP_APP" ]; then mv "$BACKUP_APP" "$TARGET_APP"; fi
+    exit 1
+  fi
+else
+  sudo rm -rf "$STAGE_APP" "$BACKUP_APP"
+  sudo /usr/bin/ditto "$SRC_APP" "$STAGE_APP"
+  sudo /usr/bin/xattr -cr "$STAGE_APP" || true
+  if [ -e "$TARGET_APP" ]; then
+    sudo mv "$TARGET_APP" "$BACKUP_APP"
+  fi
+  if sudo mv "$STAGE_APP" "$TARGET_APP"; then
+    sudo rm -rf "$BACKUP_APP"
+  else
+    sudo rm -rf "$TARGET_APP" "$STAGE_APP"
+    if [ -d "$BACKUP_APP" ]; then sudo mv "$BACKUP_APP" "$TARGET_APP"; fi
+    exit 1
+  fi
+fi
+
+for vol in /Volumes/本地智控* /Volumes/LocalMCP*; do
+  if [ -d "$vol" ]; then
+    /usr/bin/hdiutil detach "$vol" -quiet 2>/dev/null || true
+  fi
+done
+
+echo "[LocalMCP] [4/4] Launching ${TARGET_APP}..."
+open "$TARGET_APP"
+echo "[LocalMCP] Installed successfully (v${VER})."

@@ -1,0 +1,32 @@
+{
+  "version": "0.2.11",
+  "releasedAt": "2026-12-15",
+  "releasePage": "https://github.com/ssesweb/local-mcp/releases/latest",
+  "notes": [
+    "根治长期常驻运行后台高频磁盘写入与 WAL 暴涨问题（#26）：修复 15 秒会话轮询时全量无差别 UPSERT 与 FTS5 三元组索引重复重建导致的百 GB 级写盘放大，在 ui-db.js、step-details.js、detail-loader.js、snapshot-store.js 与桌面设置/前端存储写入层全面落地内容指纹短路、按需差量更新及流式节流合并",
+    "SQLite WAL 容量治理与空闲零写入：设置 8 MiB WAL 自动截断上限并清理过期 step_details，大幅降低长期后台常驻对 SSD 寿命与笔记本续航的负担"
+  ],
+  "notesI18n": {
+    "zh": [
+      "根治长期常驻运行后台高频磁盘写入与 WAL 暴涨问题（#26）：修复 15 秒会话轮询时全量无差别 UPSERT 与 FTS5 三元组索引重复重建导致的百 GB 级写盘放大，在 ui-db.js、step-details.js、detail-loader.js、snapshot-store.js 与桌面设置/前端存储写入层全面落地内容指纹短路、按需差量更新及流式节流合并",
+      "SQLite WAL 容量治理与空闲零写入：设置 8 MiB WAL 自动截断上限并清理过期 step_details，大幅降低长期后台常驻对 SSD 寿命与笔记本续航的负担"
+    ],
+    "en": [
+      "Eliminate background high-frequency disk writes and WAL bloat (#26): fixed the 15s session sync loop that unconditionally re-upserted all cached sessions and rebuilt FTS5 trigram indexes; added row/turn/step content-fingerprint short-circuits, diff-only updates, streaming write coalescing, and atomic config/storage dedup across ui-db.js, step-details.js, detail-loader.js, snapshot-store.js, and desktop/web persistence",
+      "SQLite WAL size governance and near-zero idle writes: configured an 8 MiB WAL size limit with dirty-only TRUNCATE checkpoints and stale step_details pruning to protect SSD endurance and battery life during long-running sessions"
+    ],
+    "ja": [
+      "長期常駐時のバックグラウンド高頻度ディスク書き込みと WAL 肥大化を根本解消（#26）：15秒ごとのセッション同期で全件無差別 UPSERT および FTS5 トライグラム索引再構築が繰り返されていた問題を修正し、ui-db.js・step-details.js・detail-loader.js・snapshot-store.js と設定/ストレージ保存層にコンテンツ指紋ショートサーキット・差分更新・ストリーミング書き込み統合を導入",
+      "SQLite WAL 容量制御とアイドル時ゼロ書き込み：8 MiB の WAL サイズ上限と変更時のみの TRUNCATE チェックポイントおよび古い step_details の整理を実装し、常駐時の SSD 負荷とバッテリー消費を大幅に低減"
+    ]
+  },
+  "downloads": {
+    "winSetup": "https://github.com/ssesweb/local-mcp/releases/download/v0.2.11/LocalMCP-0.2.11-win-x64.msi",
+    "winPortable": "https://github.com/ssesweb/local-mcp/releases/download/v0.2.11/LocalMCP-0.2.11-win-x64-portable.zip",
+    "macZip": "https://github.com/ssesweb/local-mcp/releases/download/v0.2.11/LocalMCP-0.2.11-mac-arm64.zip",
+    "macDmg": "https://github.com/ssesweb/local-mcp/releases/download/v0.2.11/LocalMCP-0.2.11-mac-arm64.dmg",
+    "appDeltaZip": "https://github.com/ssesweb/local-mcp/releases/download/v0.2.11/LocalMCP-0.2.11-app.zip",
+    "appManifest": "https://github.com/ssesweb/local-mcp/releases/download/v0.2.11/LocalMCP-app-manifest.json",
+    "checksums": "https://github.com/ssesweb/local-mcp/releases/download/v0.2.11/SHA256SUMS.txt"
+  }
+}

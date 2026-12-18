@@ -1,0 +1,2056 @@
+<!doctype html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="referrer" content="no-referrer" />
+  <meta name="theme-color" content="#111110" />
+  <title>LocalMCP · Connect</title>
+  <script src="/assets/theme-init.js"></script>
+  <link rel="preload" as="font" type="font/woff2" href="/assets/fonts/chakra-petch-600.woff2" crossorigin />
+  <style>
+    @font-face {
+      font-family: "Chakra Petch";
+      font-style: normal;
+      font-weight: 500;
+      font-display: swap;
+      src: url("/assets/fonts/chakra-petch-500.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "Chakra Petch";
+      font-style: normal;
+      font-weight: 600;
+      font-display: swap;
+      src: url("/assets/fonts/chakra-petch-600.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "Chakra Petch";
+      font-style: normal;
+      font-weight: 700;
+      font-display: swap;
+      src: url("/assets/fonts/chakra-petch-700.woff2") format("woff2");
+    }
+    :root {
+      color-scheme: light;
+      --bg: #f5f4f1;
+      --rail: #ffffff;
+      --card: #ffffff;
+      --elevated: #eeece6;
+      --fg: #161513;
+      --muted: #666159;
+      --border: rgba(22, 21, 19, 0.13);
+      --border-strong: rgba(22, 21, 19, 0.24);
+      --gold: #e0ac42;
+      --gold-hover: #cf992f;
+      --gold-ink: #16130d;
+      --gold-soft: rgba(224, 172, 66, 0.14);
+      --ok: #1b8a5a;
+      --ok-soft: rgba(27, 138, 90, 0.12);
+      --err: #d13838;
+      --err-soft: rgba(209, 56, 56, 0.12);
+      --grid-line: rgba(22, 21, 19, 0.032);
+      --hatch-line: rgba(22, 21, 19, 0.045);
+      --font-display: "Chakra Petch", system-ui, -apple-system, sans-serif;
+      --font-sans: system-ui, -apple-system, "PingFang SC", "Noto Sans CJK SC", sans-serif;
+      --font-mono: ui-monospace, "Cascadia Mono", "Consolas", monospace;
+    }
+    html.dark {
+      color-scheme: dark;
+      --bg: #111110;
+      --rail: #151412;
+      --card: #191815;
+      --elevated: #22201c;
+      --fg: #f2efe9;
+      --muted: #9e988e;
+      --border: rgba(242, 239, 233, 0.10);
+      --border-strong: rgba(242, 239, 233, 0.22);
+      --gold: #dfb053;
+      --gold-hover: #e7bc66;
+      --gold-ink: #16130d;
+      --gold-soft: rgba(223, 176, 83, 0.14);
+      --ok: #3fb984;
+      --ok-soft: rgba(63, 185, 132, 0.14);
+      --err: #e55353;
+      --err-soft: rgba(229, 83, 83, 0.14);
+      --grid-line: rgba(242, 239, 233, 0.022);
+      --hatch-line: rgba(242, 239, 233, 0.04);
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      width: 100%;
+      background-color: var(--bg);
+      background-image:
+        linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+        linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+      background-size: 28px 28px;
+      color: var(--fg);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+    .shell {
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+    }
+    .topbar {
+      min-height: calc(52px + max(env(safe-area-inset-top, 0px), var(--safe-top, 0px)));
+      padding: max(env(safe-area-inset-top, 0px), var(--safe-top, 0px)) 14px 0;
+      background: var(--rail);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    html.is-native-insets .topbar {
+      min-height: 52px;
+      padding: 0 14px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+    }
+    .brand-mark {
+      width: 24px;
+      height: 24px;
+      border-radius: 2px;
+      background: var(--gold);
+      color: var(--gold-ink);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .brand-mark svg { width: 15px; height: 15px; }
+    .brand-name {
+      font-family: var(--font-display);
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .brand-tag {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .main {
+      flex: 1;
+      width: 100%;
+      max-width: 560px;
+      margin: 0 auto;
+      padding: 16px 14px calc(28px + max(env(safe-area-inset-bottom, 0px), var(--safe-bottom, 0px)));
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    html.is-native-insets .main {
+      padding: 16px 14px calc(28px + max(env(safe-area-inset-bottom, 0px), var(--safe-bottom, 0px)));
+    }
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      overflow: hidden;
+    }
+    .panel.is-primary {
+      border-top: 2px solid var(--gold);
+    }
+    .hg-hatch {
+      background-image: repeating-linear-gradient(
+        -45deg,
+        var(--hatch-line),
+        var(--hatch-line) 4px,
+        transparent 4px,
+        transparent 10px
+      );
+    }
+    .panel-head {
+      padding: 9px 14px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .kicker {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      border-radius: 2px;
+      border: 1px solid var(--border);
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 600;
+      background: var(--elevated);
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .badge.is-ok {
+      background: var(--ok-soft);
+      color: var(--ok);
+      border-color: transparent;
+    }
+    .badge.is-gold {
+      background: var(--gold-soft);
+      color: var(--fg);
+      border-color: var(--gold);
+    }
+    .panel-body {
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .row-actions {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 8px;
+    }
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .field-label {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--fg);
+    }
+    .input {
+      width: 100%;
+      height: 38px;
+      padding: 0 11px;
+      border: 1px solid var(--border-strong);
+      border-radius: 2px;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: var(--font-mono);
+      font-size: 13.5px;
+      outline: none;
+    }
+    .input:focus {
+      border-color: var(--gold);
+    }
+    .btn {
+      appearance: none;
+      min-width: 0;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      height: 36px;
+      padding: 0 12px;
+      border-radius: 2px;
+      border: 1px solid var(--border-strong);
+      background: var(--elevated);
+      color: var(--fg);
+      font-family: var(--font-sans);
+      font-size: 13.5px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      cursor: pointer;
+      white-space: nowrap;
+      text-decoration: none;
+    }
+    .btn:active { opacity: 0.85; }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn svg { width: 15px; height: 15px; flex-shrink: 0; }
+    .btn-gold {
+      background: var(--gold);
+      color: var(--gold-ink);
+      border-color: rgba(22, 21, 19, 0.14);
+    }
+    .btn-gold:active { background: var(--gold-hover); }
+    .btn-sm {
+      height: 32px;
+      padding: 0 10px;
+      font-size: 13px;
+    }
+    .btn-icon {
+      width: 32px;
+      height: 32px;
+      padding: 0;
+    }
+    .btn-danger {
+      color: var(--err);
+      border-color: var(--border);
+    }
+    .list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .dev-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 2px;
+      background: var(--elevated);
+    }
+    .dev-item.is-active {
+      border-left: 3px solid var(--gold);
+      background: var(--gold-soft);
+    }
+    .dev-meta {
+      min-width: 0;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .dev-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--fg);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .dev-sub {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-variant-numeric: tabular-nums;
+    }
+    .dev-ops {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .empty-row {
+      padding: 12px;
+      border: 1px dashed var(--border);
+      border-radius: 2px;
+      color: var(--muted);
+      font-size: 13px;
+      text-align: center;
+    }
+    .status-bar {
+      padding: 9px 12px;
+      border-radius: 2px;
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--gold);
+      background: var(--card);
+      font-size: 13px;
+      color: var(--fg);
+      display: none;
+    }
+    .status-bar.is-visible { display: block; }
+    .status-bar.is-error { border-left-color: var(--err); color: var(--err); }
+    .status-bar.is-ok { border-left-color: var(--ok); }
+    .pulse-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--ok);
+      display: inline-block;
+    }
+    .update-bar {
+      position: relative;
+      padding: 8px 10px;
+      border-radius: 2px;
+      border: 1px solid var(--gold);
+      border-left: 3px solid var(--gold);
+      background: var(--card);
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      overflow: hidden;
+    }
+    .update-bar.is-visible { display: flex; }
+    .update-bar.is-error { border-color: var(--err); border-left-color: var(--err); }
+    .update-bar-main {
+      min-width: 0;
+      flex: 1;
+      font-family: var(--font-mono);
+      font-size: 13px;
+      color: var(--fg);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .update-bar-ops {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .update-progress {
+      position: absolute;
+      left: 0;
+      bottom: 0;
+      height: 2px;
+      background: var(--gold);
+      width: 0;
+      transition: width 120ms linear;
+    }
+    .seg-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 10px;
+    }
+    .seg-group {
+      display: inline-grid;
+      grid-template-columns: repeat(2, minmax(64px, 1fr));
+      max-width: 100%;
+      gap: 2px;
+      padding: 2px;
+      border: 1px solid var(--border);
+      border-radius: 2px;
+      background: var(--bg);
+    }
+    .seg-btn {
+      appearance: none;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      height: 30px;
+      padding: 0 10px;
+      border: 0;
+      border-radius: 2px;
+      background: transparent;
+      color: var(--muted);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .seg-btn.is-active {
+      background: var(--gold);
+      color: var(--gold-ink);
+    }
+    .update-meta-text {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .connect-hero {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 6px;
+      padding: 6px 0 10px;
+    }
+    .connect-hero-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 3px;
+      background: var(--gold);
+      color: var(--gold-ink);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .connect-hero-icon svg {
+      width: 22px;
+      height: 22px;
+    }
+    .connect-hero-title {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--fg);
+      line-height: 1.3;
+    }
+    .btn-scan-hero {
+      width: 100%;
+      height: 46px;
+      font-size: 15px;
+      font-weight: 700;
+      border-radius: 3px;
+    }
+    .dev-avatar {
+      width: 36px;
+      height: 36px;
+      border-radius: 3px;
+      border: 1px solid var(--border-strong);
+      background: var(--elevated);
+      color: var(--fg);
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .dev-item.is-active .dev-avatar {
+      border-color: var(--gold);
+      background: var(--gold);
+      color: var(--gold-ink);
+    }
+    .connect-divider {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--muted);
+      font-size: 13px;
+      margin: 4px 0;
+    }
+    .connect-divider::before,
+    .connect-divider::after {
+      content: "";
+      flex: 1;
+      height: 1px;
+      background: var(--border);
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/></svg>
+        </span>
+        <span class="brand-name" id="txt-brand">LocalMCP</span>
+        <span class="brand-tag" id="txt-mode">// ECLIPSE</span>
+      </div>
+      <div class="topbar-right">
+        <button type="button" class="btn btn-sm" id="btn-back-chat" style="display:none">
+          <span id="txt-back-chat">工作台</span>
+        </button>
+        <button type="button" class="btn btn-icon" id="btn-theme" aria-label="Theme">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <main class="main">
+      <div class="status-bar" id="status-bar" role="status"></div>
+
+      <div class="update-bar" id="app-update-bar" role="status" aria-live="polite">
+        <div class="update-bar-main" id="app-update-bar-text"></div>
+        <div class="update-bar-ops">
+          <button type="button" class="btn btn-sm btn-gold" id="btn-update-bar-action" style="display:none"></button>
+          <button type="button" class="btn btn-icon" id="btn-update-bar-close" aria-label="Close" style="display:none">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+          </button>
+        </div>
+        <div class="update-progress" id="app-update-bar-progress" style="display:none"></div>
+      </div>
+
+      <section class="panel" id="panel-saved" style="display:none">
+        <div class="panel-head hg-hatch">
+          <span class="kicker" id="txt-saved-head">我的电脑</span>
+          <span class="badge" id="saved-count">0</span>
+        </div>
+        <div class="panel-body">
+          <div class="list" id="saved-list"></div>
+        </div>
+      </section>
+
+      <section class="panel is-primary">
+        <div class="panel-body">
+          <div class="connect-hero">
+            <span class="connect-hero-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></svg>
+            </span>
+            <h1 class="connect-hero-title" id="txt-connect-hero">连接你的电脑</h1>
+          </div>
+
+          <button type="button" class="btn btn-gold btn-scan-hero" id="btn-scan">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><rect width="6" height="6" x="9" y="9" rx="1"/></svg>
+            <span id="txt-scan">扫码连接电脑</span>
+          </button>
+
+          <div class="connect-divider"><span id="txt-or-paste">或手动输入</span></div>
+
+          <form id="connect-form" class="field" autocomplete="off">
+            <label class="field-label" for="input-endpoint" id="txt-endpoint-label">粘贴配对码 / 访问链接</label>
+            <input class="input" id="input-endpoint" type="text" placeholder="粘贴配对链接、配对码或局域网地址" spellcheck="false" />
+
+            <label class="field-label" for="input-key" id="txt-key-label">访问密钥（链接已含时可留空）</label>
+            <div class="row-actions">
+              <input class="input" id="input-key" type="password" placeholder="粘贴访问密钥" spellcheck="false" />
+              <button type="submit" class="btn btn-gold" id="btn-connect">
+                <span id="txt-connect">连接</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head hg-hatch">
+          <span class="kicker" id="txt-lan-head">附近电脑</span>
+          <span class="badge is-ok" id="lan-status-badge"><span class="pulse-dot"></span><span id="txt-lan-scan">探测中</span></span>
+        </div>
+        <div class="panel-body">
+          <div class="list" id="lan-list">
+            <div class="empty-row" id="txt-lan-empty">同 Wi-Fi 下打开电脑端即可自动发现</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel" id="panel-app-update">
+        <div class="panel-head hg-hatch">
+          <span class="kicker" id="txt-upd-head">应用更新</span>
+          <span class="badge" id="app-ver-badge">v0.3.0-preview</span>
+        </div>
+        <div class="panel-body">
+          <div class="seg-row">
+            <span class="field-label" id="txt-update-channel">更新通道</span>
+            <div class="seg-group" role="group">
+              <button type="button" class="seg-btn is-active" id="btn-ch-preview" data-channel="preview">预览版</button>
+              <button type="button" class="seg-btn" id="btn-ch-stable" data-channel="stable">稳定版</button>
+            </div>
+          </div>
+          <div class="seg-row">
+            <span class="update-meta-text" id="app-update-meta"></span>
+            <button type="button" class="btn btn-sm" id="btn-check-update">检查更新</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      function normConnectLang(raw) {
+        var s = String(raw || "").trim().toLowerCase().replace(/_/g, "-");
+        if (!s || s === "auto") return "";
+        if (s.indexOf("zh-hant") === 0 || /^zh-(?:tw|hk|mo)(?:-|$)/.test(s)) return "zh-Hant";
+        if (/^zh(?:-|$)/.test(s)) return "zh";
+        if (/^ja(?:-|$)/.test(s)) return "ja";
+        if (/^es(?:-|$)/.test(s)) return "es";
+        if (/^ko(?:-|$)/.test(s)) return "ko";
+        if (/^fr(?:-|$)/.test(s)) return "fr";
+        if (/^de(?:-|$)/.test(s)) return "de";
+        if (/^pt(?:-|$)/.test(s)) return "pt";
+        if (/^en(?:-|$)/.test(s)) return "en";
+        return "";
+      }
+      function detectConnectLang() {
+        try {
+          var saved = normConnectLang(localStorage.getItem("lmcp_ui_lang") || "");
+          if (saved) return saved;
+        } catch (_) {}
+        return "en";
+      }
+      var connectLang = detectConnectLang();
+      document.documentElement.lang = connectLang === "zh" ? "zh-CN" : connectLang;
+      var T_MAP = {
+        zh: {
+          brand: "LocalMCP",
+          backChat: "返回消息",
+          savedHead: "我的电脑",
+          connectHero: "连接你的电脑",
+          orPaste: "或粘贴配对码 / 访问密钥",
+          lanHead: "附近电脑",
+          updHead: "应用更新",
+          scan: "扫码连接电脑",
+          endpointLabel: "粘贴配对码 / 访问链接",
+          keyLabel: "访问密钥（链接已含时可留空）",
+          connect: "连接",
+          connecting: "连接中...",
+          open: "进入",
+          lanDirect: "一键直连",
+          lanScan: "发现中",
+          lanEmpty: "同 Wi-Fi 下打开电脑端即可自动发现",
+          invalidInput: "请输入有效的配对链接、配对码或电脑地址",
+          publicHttpBlocked: "公网地址必须使用 HTTPS",
+          authNeedKey: "请输入访问密钥后重试",
+          needKeyForSession: "已识别目标会话，请输入访问密钥以进入",
+          loginFailed: "连接或认证失败：",
+          expiredHint: "登录凭证已失效，请重新验证访问密钥",
+          scannedReady: "已识别二维码，正在连接...",
+          updChannel: "更新通道",
+          updPreview: "预览版",
+          updStable: "稳定版",
+          updCheck: "检查更新",
+          updChecking: "检查中...",
+          updNow: "立即更新",
+          updAvailable: "新版本可用",
+          updDownloading: "下载中",
+          updVerifying: "校验 SHA-256...",
+          updInstalling: "拉起安装...",
+          updPermRequired: "请允许安装未知应用，返回后自动继续",
+          updUpToDate: "已是最新",
+          updChannelEmpty: "该通道暂无发布版",
+          updShaMismatch: "SHA-256 校验失败，已删除残包",
+          updFailed: "检查或更新失败",
+        },
+        "zh-Hant": {
+          brand: "LocalMCP",
+          backChat: "返回訊息",
+          savedHead: "我的電腦",
+          connectHero: "連線你的電腦",
+          orPaste: "或貼上配對碼 / 存取金鑰",
+          lanHead: "附近電腦",
+          updHead: "應用更新",
+          scan: "掃碼連線電腦",
+          endpointLabel: "貼上配對碼 / 存取連結",
+          keyLabel: "存取金鑰（連結已含時可留空）",
+          connect: "連線",
+          connecting: "連線中...",
+          open: "進入",
+          lanDirect: "一鍵直連",
+          lanScan: "探索中",
+          lanEmpty: "同 Wi-Fi 下開啟電腦端即可自動發現",
+          invalidInput: "請輸入有效的配對連結、配對碼或電腦位址",
+          publicHttpBlocked: "公網位址必須使用 HTTPS",
+          authNeedKey: "請輸入存取金鑰後重試",
+          needKeyForSession: "已辨識目標工作階段，請輸入存取金鑰以進入",
+          loginFailed: "連線或驗證失敗：",
+          expiredHint: "登入憑證已失效，請重新驗證存取金鑰",
+          scannedReady: "已辨識二維碼，正在連線...",
+          updChannel: "更新通道",
+          updPreview: "預覽版",
+          updStable: "穩定版",
+          updCheck: "檢查更新",
+          updChecking: "檢查中...",
+          updNow: "立即更新",
+          updAvailable: "新版本可用",
+          updDownloading: "下載中",
+          updVerifying: "校驗 SHA-256...",
+          updInstalling: "啟動安裝...",
+          updPermRequired: "請允許安裝未知應用，返回後自動繼續",
+          updUpToDate: "已是最新",
+          updChannelEmpty: "該通道暫無發布版",
+          updShaMismatch: "SHA-256 校驗失敗，已刪除殘包",
+          updFailed: "檢查或更新失敗",
+        },
+        ja: {
+          brand: "LocalMCP",
+          backChat: "トークへ",
+          savedHead: "接続済みの PC",
+          connectHero: "PC に接続",
+          orPaste: "またはペアリングコード / キーを貼り付け",
+          lanHead: "近くの PC",
+          updHead: "アプリ更新",
+          scan: "QRコードで PC に接続",
+          endpointLabel: "ペアリングコード / 接続リンク",
+          keyLabel: "アクセスキー（リンクに含まれる場合は空欄可）",
+          connect: "接続",
+          connecting: "接続中...",
+          open: "開く",
+          lanDirect: "LAN直結",
+          lanScan: "探索中",
+          lanEmpty: "同じWi-Fi内のPCを自動検出します",
+          invalidInput: "有効なHTTPS URL、LAN HTTP URL、または localmcp:// を入力してください",
+          publicHttpBlocked: "外部アドレスは HTTPS が必須です",
+          authNeedKey: "アクセスキーを入力してください",
+          needKeyForSession: "対象セッションを検出しました。アクセスキーを入力して接続してください",
+          loginFailed: "接続エラー: ",
+          expiredHint: "セッションが期限切れです。再認証してください",
+          scannedReady: "QRコードを読み取りました",
+          updChannel: "更新チャンネル",
+          updPreview: "プレビュー",
+          updStable: "安定版",
+          updCheck: "更新を確認",
+          updChecking: "確認中...",
+          updNow: "今すぐ更新",
+          updAvailable: "新バージョンあり",
+          updDownloading: "ダウンロード中",
+          updVerifying: "SHA-256 検証中...",
+          updInstalling: "インストーラー起動中...",
+          updPermRequired: "不明アプリの許可後、戻ると自動で続行します",
+          updUpToDate: "最新バージョンです",
+          updChannelEmpty: "このチャンネルに公開版がありません",
+          updShaMismatch: "SHA-256 検証失敗のため削除しました",
+          updFailed: "更新に失敗しました",
+        },
+        es: {
+          brand: "LocalMCP",
+          backChat: "Volver",
+          savedHead: "Mis equipos",
+          connectHero: "Conecta tu equipo",
+          orPaste: "O pega el código o clave",
+          lanHead: "Equipos cercanos",
+          updHead: "Actualizaciones",
+          scan: "Escanear QR para conectar",
+          endpointLabel: "Código o enlace de vínculo",
+          keyLabel: "Clave de acceso (opcional si va en el enlace)",
+          connect: "Conectar",
+          connecting: "Conectando...",
+          open: "Entrar",
+          lanDirect: "Conexión directa",
+          lanScan: "Buscando",
+          lanEmpty: "Abre LocalMCP en tu PC en el mismo Wi-Fi",
+          invalidInput: "Introduce una URL HTTPS, LAN HTTP o enlace localmcp:// válido",
+          publicHttpBlocked: "Los hosts públicos requieren HTTPS",
+          authNeedKey: "Se requiere clave de acceso",
+          needKeyForSession: "Sesión detectada; introduce tu clave para entrar",
+          loginFailed: "Error de conexión: ",
+          expiredHint: "La sesión caducó, vuelve a autenticarte",
+          scannedReady: "QR leído, conectando...",
+          updChannel: "Canal",
+          updPreview: "Preview",
+          updStable: "Estable",
+          updCheck: "Buscar",
+          updChecking: "Buscando...",
+          updNow: "Actualizar",
+          updAvailable: "Nueva versión",
+          updDownloading: "Descargando",
+          updVerifying: "Verificando SHA-256...",
+          updInstalling: "Abriendo instalador...",
+          updPermRequired: "Permite instalar apps y vuelve para continuar",
+          updUpToDate: "Al día",
+          updChannelEmpty: "Sin versiones en este canal",
+          updShaMismatch: "SHA-256 no coincide; archivo borrado",
+          updFailed: "Error al actualizar",
+        },
+        ko: {
+          brand: "LocalMCP",
+          backChat: "채팅으로",
+          savedHead: "내 컴퓨터",
+          connectHero: "컴퓨터에 연결",
+          orPaste: "또는 페어링 코드 / 액세스 키 붙여넣기",
+          lanHead: "주변 컴퓨터",
+          updHead: "앱 업데이트",
+          scan: "QR 스캔으로 PC 연결",
+          endpointLabel: "페어링 코드 / 링크",
+          keyLabel: "액세스 키(포함된 경우 생략 가능)",
+          connect: "연결",
+          connecting: "연결 중...",
+          open: "열기",
+          lanDirect: "바로 연결",
+          lanScan: "검색 중",
+          lanEmpty: "같은 Wi-Fi에서 PC의 LocalMCP를 열면 자동 탐색됩니다",
+          invalidInput: "유효한 HTTPS URL, LAN HTTP URL 또는 localmcp:// 링크를 입력하세요",
+          publicHttpBlocked: "외부 주소는 HTTPS가 필요합니다",
+          authNeedKey: "액세스 키를 입력하세요",
+          needKeyForSession: "대상 세션을 감지했습니다. 액세스 키를 입력해 여세요",
+          loginFailed: "연결 실패: ",
+          expiredHint: "세션이 만료되었습니다. 다시 인증하세요",
+          scannedReady: "QR 인식 완료, 연결 중...",
+          updChannel: "업데이트 채널",
+          updPreview: "프리뷰",
+          updStable: "안정판",
+          updCheck: "확인",
+          updChecking: "확인 중...",
+          updNow: "지금 업데이트",
+          updAvailable: "업데이트 있음",
+          updDownloading: "다운로드 중",
+          updVerifying: "SHA-256 검증 중...",
+          updInstalling: "설치 프로그램 실행 중...",
+          updPermRequired: "출처를 알 수 없는 앱 설치를 허용한 뒤 돌아오세요",
+          updUpToDate: "최신 버전",
+          updChannelEmpty: "이 채널에 출시된 버전이 없습니다",
+          updShaMismatch: "SHA-256 불일치; 파일이 삭제되었습니다",
+          updFailed: "업데이트 실패",
+        },
+        fr: {
+          brand: "LocalMCP",
+          backChat: "Retour",
+          savedHead: "Mes appareils",
+          connectHero: "Connecter votre PC",
+          orPaste: "Ou collez le code / la clé",
+          lanHead: "Appareils locaux",
+          updHead: "Mises à jour",
+          scan: "Scanner le QR pour connecter",
+          endpointLabel: "Code ou lien d'appairage",
+          keyLabel: "Clé secrète (optionnelle si incluse)",
+          connect: "Connecter",
+          connecting: "Connexion...",
+          open: "Entrer",
+          lanDirect: "Connexion directe",
+          lanScan: "Recherche",
+          lanEmpty: "Ouvrez LocalMCP sur votre PC sur le même Wi-Fi",
+          invalidInput: "Saisissez une URL HTTPS, LAN HTTP ou localmcp:// valide",
+          publicHttpBlocked: "HTTPS requis pour les hôtes publics",
+          authNeedKey: "Clé secrète requise",
+          needKeyForSession: "Session détectée ; saisissez la clé pour ouvrir",
+          loginFailed: "Échec de connexion : ",
+          expiredHint: "Session expirée, veuillez vous reconnecter",
+          scannedReady: "QR scanné, connexion...",
+          updChannel: "Canal",
+          updPreview: "Preview",
+          updStable: "Stable",
+          updCheck: "Vérifier",
+          updChecking: "Vérification...",
+          updNow: "Mettre à jour",
+          updAvailable: "Mise à jour prête",
+          updDownloading: "Téléchargement",
+          updVerifying: "Vérification SHA-256...",
+          updInstalling: "Ouverture de l'installeur...",
+          updPermRequired: "Autorisez les sources inconnues puis revenez",
+          updUpToDate: "À jour",
+          updChannelEmpty: "Aucune version sur ce canal",
+          updShaMismatch: "SHA-256 invalide ; fichier supprimé",
+          updFailed: "Échec de mise à jour",
+        },
+        de: {
+          brand: "LocalMCP",
+          backChat: "Zurück",
+          savedHead: "Meine Computer",
+          connectHero: "Computer verbinden",
+          orPaste: "Oder Kopplungscode / Schlüssel einfügen",
+          lanHead: "Computer im LAN",
+          updHead: "App-Updates",
+          scan: "QR scannen & verbinden",
+          endpointLabel: "Kopplungscode / Link",
+          keyLabel: "Schlüssel (optional falls enthalten)",
+          connect: "Verbinden",
+          connecting: "Verbinden...",
+          open: "Öffnen",
+          lanDirect: "Direkt verbinden",
+          lanScan: "Suche...",
+          lanEmpty: "LocalMCP am PC im gleichen WLAN zur Erkennung öffnen",
+          invalidInput: "Gültige HTTPS-URL, LAN-HTTP-URL oder localmcp:// eingeben",
+          publicHttpBlocked: "Öffentliche Hosts erfordern HTTPS",
+          authNeedKey: "Zugriffsschlüssel erforderlich",
+          needKeyForSession: "Sitzung erkannt; zum Öffnen Schlüssel eingeben",
+          loginFailed: "Verbindung fehlgeschlagen: ",
+          expiredHint: "Sitzung abgelaufen, bitte neu anmelden",
+          scannedReady: "QR erkannt, verbinde...",
+          updChannel: "Update-Kanal",
+          updPreview: "Vorschau",
+          updStable: "Stabil",
+          updCheck: "Prüfen",
+          updChecking: "Prüfe...",
+          updNow: "Aktualisieren",
+          updAvailable: "Update verfügbar",
+          updDownloading: "Lädt...",
+          updVerifying: "SHA-256 prüfen...",
+          updInstalling: "Installer wird gestartet...",
+          updPermRequired: "Unbekannte Apps erlauben, dann zurückkehren",
+          updUpToDate: "Aktuell",
+          updChannelEmpty: "Kein Release in diesem Kanal",
+          updShaMismatch: "SHA-256-Fehler; Datei entfernt",
+          updFailed: "Update fehlgeschlagen",
+        },
+        pt: {
+          brand: "LocalMCP",
+          backChat: "Voltar",
+          savedHead: "Meus computadores",
+          connectHero: "Conectar seu PC",
+          orPaste: "Ou cole o código / chave",
+          lanHead: "Computadores locais",
+          updHead: "Atualizações",
+          scan: "Ler QR para conectar",
+          endpointLabel: "Código ou link de pareamento",
+          keyLabel: "Chave secreta (opcional se incluída)",
+          connect: "Conectar",
+          connecting: "Conectando...",
+          open: "Entrar",
+          lanDirect: "Conexão direta",
+          lanScan: "Buscando",
+          lanEmpty: "Abra o LocalMCP no PC na mesma rede Wi-Fi",
+          invalidInput: "Digite uma URL HTTPS, LAN HTTP ou localmcp:// válida",
+          publicHttpBlocked: "Hosts públicos exigem HTTPS",
+          authNeedKey: "Chave secreta obrigatória",
+          needKeyForSession: "Sessão detectada; digite a chave para entrar",
+          loginFailed: "Falha na conexão: ",
+          expiredHint: "Sessão expirada, autentique-se novamente",
+          scannedReady: "QR lido, conectando...",
+          updChannel: "Canal",
+          updPreview: "Preview",
+          updStable: "Estável",
+          updCheck: "Buscar",
+          updChecking: "Buscando...",
+          updNow: "Atualizar",
+          updAvailable: "Nova versão",
+          updDownloading: "Baixando",
+          updVerifying: "Verificando SHA-256...",
+          updInstalling: "Abrindo instalador...",
+          updPermRequired: "Permita apps desconhecidos e volte para continuar",
+          updUpToDate: "Atualizado",
+          updChannelEmpty: "Sem versões neste canal",
+          updShaMismatch: "SHA-256 inválido; arquivo removido",
+          updFailed: "Falha ao atualizar",
+        },
+        en: {
+          brand: "LocalMCP",
+          backChat: "Back to Chats",
+          savedHead: "My Computers",
+          connectHero: "Connect Your Computer",
+          orPaste: "Or paste pairing code / access key",
+          lanHead: "Nearby Computers",
+          updHead: "App Updates",
+          scan: "Scan QR to Connect PC",
+          endpointLabel: "Pairing Code / Link",
+          keyLabel: "Access Key (optional if included)",
+          connect: "Connect",
+          connecting: "Connecting...",
+          open: "Enter",
+          lanDirect: "Direct Connect",
+          lanScan: "Scanning",
+          lanEmpty: "Open LocalMCP on a computer on the same Wi-Fi to discover",
+          invalidInput: "Enter a valid HTTPS URL, private LAN HTTP URL, or localmcp:// link",
+          publicHttpBlocked: "Public hosts require HTTPS",
+          authNeedKey: "Secret key required",
+          needKeyForSession: "Session target detected; enter secret key to pair and open",
+          loginFailed: "Connection failed: ",
+          expiredHint: "Session expired, please authenticate again",
+          scannedReady: "QR scanned, connecting...",
+          updChannel: "Update Channel",
+          updPreview: "Preview",
+          updStable: "Stable",
+          updCheck: "Check Updates",
+          updChecking: "Checking...",
+          updNow: "Update Now",
+          updAvailable: "Update available",
+          updDownloading: "Downloading",
+          updVerifying: "Verifying SHA-256...",
+          updInstalling: "Opening installer...",
+          updPermRequired: "Allow unknown app installs, then return to continue",
+          updUpToDate: "Up to date",
+          updChannelEmpty: "No release in this channel yet",
+          updShaMismatch: "SHA-256 mismatch; file removed",
+          updFailed: "Update failed",
+        },
+      };
+      var T = T_MAP[connectLang] || T_MAP.en;
+
+      document.getElementById("txt-brand").textContent = T.brand;
+      document.getElementById("txt-back-chat").textContent = T.backChat;
+      document.getElementById("txt-saved-head").textContent = T.savedHead;
+      document.getElementById("txt-connect-hero").textContent = T.connectHero;
+      document.getElementById("txt-or-paste").textContent = T.orPaste;
+      document.getElementById("txt-lan-head").textContent = T.lanHead;
+      document.getElementById("txt-upd-head").textContent = T.updHead;
+      document.getElementById("txt-scan").textContent = T.scan;
+      document.getElementById("txt-endpoint-label").textContent = T.endpointLabel;
+      document.getElementById("txt-key-label").textContent = T.keyLabel;
+      document.getElementById("txt-connect").textContent = T.connect;
+      document.getElementById("txt-lan-scan").textContent = T.lanScan;
+      document.getElementById("txt-lan-empty").textContent = T.lanEmpty;
+      document.getElementById("txt-update-channel").textContent = T.updChannel;
+      document.getElementById("btn-ch-preview").textContent = T.updPreview;
+      document.getElementById("btn-ch-stable").textContent = T.updStable;
+      document.getElementById("btn-check-update").textContent = T.updCheck;
+
+      var statusBar = document.getElementById("status-bar");
+      var endpointInput = document.getElementById("input-endpoint");
+      var keyInput = document.getElementById("input-key");
+      var connectBtn = document.getElementById("btn-connect");
+      var backChatBtn = document.getElementById("btn-back-chat");
+      var savedPanel = document.getElementById("panel-saved");
+      var savedList = document.getElementById("saved-list");
+      var savedCount = document.getElementById("saved-count");
+      var lanList = document.getElementById("lan-list");
+
+      function showStatus(msg, kind) {
+        statusBar.textContent = String(msg || "");
+        statusBar.className = "status-bar is-visible" + (kind === "error" ? " is-error" : kind === "ok" ? " is-ok" : "");
+      }
+
+      function isPrivateHost(host) {
+        var h = String(host || "").toLowerCase().replace(/^\[|\]$/g, "");
+        if (!h) return false;
+        if (h === "localhost" || h === "::1" || h.endsWith(".local") || h.endsWith(".lan")) return true;
+        if (/^127\./.test(h) || /^10\./.test(h) || /^192\.168\./.test(h) || /^169\.254\./.test(h)) return true;
+        var m = h.match(/^172\.(\d{1,3})\./);
+        if (m) {
+          var second = Number(m[1]);
+          if (second >= 16 && second <= 31) return true;
+        }
+        if (/^(fc|fd|fe8|fe9|fea|feb)/i.test(h)) return true;
+        return false;
+      }
+
+      function decodeB64UrlJson(seg) {
+        try {
+          var norm = String(seg || "").replace(/-/g, "+").replace(/_/g, "/");
+          while (norm.length % 4 !== 0) norm += "=";
+          var bin = atob(norm);
+          var bytes = new Uint8Array(bin.length);
+          for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          var text = new TextDecoder().decode(bytes);
+          var obj = JSON.parse(text);
+          return obj && typeof obj === "object" ? obj : null;
+        } catch (_) {
+          return null;
+        }
+      }
+
+      var PENDING_ROUTE_STORAGE_KEY = "lmcp_connect_pending_route";
+      var pendingTargetRoute = null;
+
+      function safeDecodeSeg(raw) {
+        try {
+          return decodeURIComponent(String(raw || ""));
+        } catch (_) {
+          return String(raw || "");
+        }
+      }
+
+      var ENGINE_ALIASES = {
+        ag: "antigravity",
+        agy: "antigravity",
+        "antigravity-acp": "antigravity",
+        antigravity_acp: "antigravity",
+        "claude-code": "claude",
+        claude_code: "claude",
+        claudecode: "claude",
+        "claude-cli": "claude",
+        claude_cli: "claude",
+        "codex-cli": "codex",
+        codex_cli: "codex",
+        "openai-codex": "codex",
+        "gemini-cli": "gemini",
+        gemini_cli: "gemini",
+        "cursor-agent": "cursor",
+        "cursor-cloud": "cursor",
+        grokbuild: "cursor",
+        "grok-build": "cursor",
+        grok_build: "cursor",
+        "opencode-v2": "opencode",
+        "opencode-ai": "opencode",
+        codebuddy: "workbuddy",
+        "codebuddy-code": "workbuddy",
+        cbc: "workbuddy",
+        factory: "factory-droid",
+        "factory-desktop": "factory-droid",
+        moltbot: "openclaw",
+        clawdbot: "openclaw",
+        "ali-accio": "accio",
+        "alibaba-accio": "accio",
+      };
+
+      function normalizeEngineAlias(raw) {
+        var key = String(raw || "").trim().toLowerCase();
+        if (!key) return "";
+        return ENGINE_ALIASES[key] || key;
+      }
+
+      function stripEnginePrefix(engine, sid) {
+        var eng = normalizeEngineAlias(engine);
+        var clean = String(sid || "").trim();
+        var colonIdx = clean.indexOf(":");
+        if (eng && colonIdx > 0) {
+          var prefix = normalizeEngineAlias(clean.slice(0, colonIdx));
+          if (prefix === eng) {
+            return clean.slice(colonIdx + 1).trim();
+          }
+        }
+        return clean;
+      }
+
+      function splitCompositeSession(rawSession, rawEngine) {
+        var eng = normalizeEngineAlias(rawEngine);
+        var clean = String(rawSession || "").trim();
+        if (!clean) return { engine: eng, sessionId: "" };
+        var colonIdx = clean.indexOf(":");
+        if (colonIdx > 0) {
+          var rawPrefix = clean.slice(0, colonIdx).trim().toLowerCase();
+          var rest = clean.slice(colonIdx + 1).trim();
+          if (rest && /^[a-z0-9][a-z0-9_-]{0,31}$/i.test(rawPrefix)) {
+            var prefixEng = normalizeEngineAlias(rawPrefix);
+            if (!eng || prefixEng === eng) {
+              return { engine: eng || prefixEng, sessionId: rest };
+            }
+          }
+        }
+        return { engine: eng, sessionId: stripEnginePrefix(eng, clean) };
+      }
+
+      function parseRemoteChatPathname(pathname, searchParams) {
+        var clean = String(pathname || "").replace(/\/+$/, "");
+        var res = { matched: false, deviceId: "", engine: "", sessionId: "" };
+        var m = clean.match(/^\/remote\/chat\/([^/]+)\/([^/]+)\/session\/([^/]+)$/i);
+        if (m) {
+          var sp1 = splitCompositeSession(safeDecodeSeg(m[3]).trim(), safeDecodeSeg(m[2]).trim());
+          res = {
+            matched: true,
+            deviceId: safeDecodeSeg(m[1]).trim(),
+            engine: sp1.engine,
+            sessionId: sp1.sessionId,
+          };
+        } else {
+          m = clean.match(/^\/remote\/chat\/([^/]+)\/session\/?([^/]+)$/i);
+          if (m) {
+            var sp2 = splitCompositeSession(safeDecodeSeg(m[2]).trim(), safeDecodeSeg(m[1]).trim());
+            res = {
+              matched: true,
+              deviceId: "",
+              engine: sp2.engine,
+              sessionId: sp2.sessionId,
+            };
+          } else {
+            m = clean.match(/^\/remote\/chat\/([^/]+)$/i);
+            if (m) {
+              res = {
+                matched: true,
+                deviceId: safeDecodeSeg(m[1]).trim(),
+                engine: "",
+                sessionId: "",
+              };
+            } else if (clean === "/remote/chat") {
+              res = { matched: true, deviceId: "", engine: "", sessionId: "" };
+            }
+          }
+        }
+        if (res.matched && searchParams) {
+          if (!res.deviceId) {
+            res.deviceId = String(searchParams.get("deviceId") || searchParams.get("device_id") || "").trim();
+          }
+          if (!res.sessionId) {
+            var qSess = String(
+              searchParams.get("session") || searchParams.get("sessionId") || searchParams.get("session_id") || ""
+            ).trim();
+            var qEng = String(searchParams.get("engine") || res.engine || "").trim();
+            if (qSess || qEng) {
+              var qSplit = splitCompositeSession(qSess, qEng);
+              res.engine = qSplit.engine;
+              res.sessionId = qSplit.sessionId;
+            }
+          }
+        }
+        return res;
+      }
+
+      function buildTargetChatPath(deviceId, engine, sessionId) {
+        var dev = String(deviceId || "").trim();
+        var sp = splitCompositeSession(sessionId, engine);
+        var eng = sp.engine;
+        var sid = sp.sessionId;
+        var base = dev ? "/remote/chat/" + encodeURIComponent(dev) : "/remote/chat";
+        if (eng && sid) {
+          return base + "/" + encodeURIComponent(eng) + "/session/" + encodeURIComponent(sid);
+        }
+        if (sid) {
+          return base + "?session=" + encodeURIComponent(sid);
+        }
+        return base;
+      }
+
+      function readStoredPendingRoute() {
+        try {
+          if (window.mcpMobile && typeof window.mcpMobile.peekPendingRouteJson === "function") {
+            var nativeRaw = String(window.mcpMobile.peekPendingRouteJson() || "").trim();
+            if (nativeRaw) {
+              var nativeObj = JSON.parse(nativeRaw);
+              if (nativeObj && typeof nativeObj === "object") return nativeObj;
+            }
+          }
+        } catch (_) {}
+        try {
+          var raw = sessionStorage.getItem(PENDING_ROUTE_STORAGE_KEY);
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === "object") return parsed;
+          }
+        } catch (_) {}
+        return null;
+      }
+
+      function savePendingTargetRoute(route) {
+        pendingTargetRoute = route && typeof route === "object" ? route : null;
+        try {
+          if (pendingTargetRoute) {
+            sessionStorage.setItem(PENDING_ROUTE_STORAGE_KEY, JSON.stringify(pendingTargetRoute));
+          } else {
+            sessionStorage.removeItem(PENDING_ROUTE_STORAGE_KEY);
+          }
+        } catch (_) {}
+      }
+
+      pendingTargetRoute = readStoredPendingRoute();
+
+      function parseConnectInput(rawEndpoint, rawKey) {
+        var raw = String(rawEndpoint || "").trim();
+        var manualKey = String(rawKey || "").trim();
+        if (!raw) return { error: T.invalidInput };
+
+        if (/^localmcp:\/\//i.test(raw)) {
+          try {
+            var pu = new URL(raw);
+            var hostAction = String(pu.hostname || "").toLowerCase();
+            if (hostAction === "open" || hostAction === "session" || hostAction === "chat") {
+              var wrappedUrl = String(pu.searchParams.get("url") || "").trim();
+              var nested = wrappedUrl ? parseConnectInput(wrappedUrl, manualKey) : null;
+              if (nested && !nested.error) {
+                var extraTok = String(pu.searchParams.get("token") || "").trim();
+                var extraDev = String(pu.searchParams.get("deviceId") || pu.searchParams.get("device_id") || "").trim();
+                var extraSplit = splitCompositeSession(
+                  String(
+                    pu.searchParams.get("sessionId") ||
+                      pu.searchParams.get("session_id") ||
+                      pu.searchParams.get("session") ||
+                      ""
+                  ).trim(),
+                  String(pu.searchParams.get("engine") || nested.engine || "").trim()
+                );
+                nested.token = nested.token || extraTok;
+                if (extraDev) nested.deviceId = extraDev;
+                if (extraSplit.engine) nested.engine = extraSplit.engine;
+                if (extraSplit.sessionId) nested.sessionId = extraSplit.sessionId;
+                return nested;
+              }
+              var directOriginRaw = String(pu.searchParams.get("origin") || "").trim();
+              if (directOriginRaw) {
+                var directBase = parseConnectInput(directOriginRaw, manualKey);
+                if (directBase && !directBase.error) {
+                  var directSplit = splitCompositeSession(
+                    String(
+                      pu.searchParams.get("sessionId") ||
+                        pu.searchParams.get("session_id") ||
+                        pu.searchParams.get("session") ||
+                        ""
+                    ).trim(),
+                    String(pu.searchParams.get("engine") || "").trim()
+                  );
+                  directBase.deviceId = String(pu.searchParams.get("deviceId") || pu.searchParams.get("device_id") || "").trim();
+                  directBase.engine = directSplit.engine;
+                  directBase.sessionId = directSplit.sessionId;
+                  directBase.token = String(pu.searchParams.get("token") || "").trim();
+                  return directBase;
+                }
+              }
+            }
+            var payload = {};
+            var seg = pu.pathname.replace(/^\/+/, "");
+            if (seg) {
+              var decoded = decodeB64UrlJson(decodeURIComponent(seg));
+              if (decoded) payload = decoded;
+              else payload.code = decodeURIComponent(seg);
+            }
+            pu.searchParams.forEach(function (v, k) {
+              if (k === "p" || k === "payload") {
+                var d = decodeB64UrlJson(v);
+                if (d) Object.assign(payload, d);
+              } else {
+                payload[k] = v;
+              }
+            });
+            var candidate =
+              payload.origin ||
+              payload.url ||
+              payload.publicHttpUrl ||
+              payload.endpoint ||
+              (payload.publicWsUrl ? String(payload.publicWsUrl).replace(/^wss:/i, "https:").replace(/^ws:/i, "http:") : "") ||
+              (payload.host ? ((isPrivateHost(String(payload.host).split(":")[0]) ? "http://" : "https://") + payload.host) : "");
+            var lanRaw = payload.lanAddresses || (payload.lan ? String(payload.lan).split(",") : []);
+            var lanCandidates = Array.isArray(lanRaw)
+              ? lanRaw.map(function (item) {
+                  var s = String(item || "").trim();
+                  if (!s) return "";
+                  return /^https?:\/\//i.test(s) ? s : "http://" + s;
+                }).filter(Boolean)
+              : [];
+            if (!candidate && lanCandidates.length > 0) candidate = lanCandidates[0];
+            if (!candidate) return { error: T.invalidInput };
+            var u = new URL(candidate);
+            if (u.protocol === "http:" && !isPrivateHost(u.hostname)) return { error: T.publicHttpBlocked };
+            var chatSegs = parseRemoteChatPathname(u.pathname);
+            return {
+              origin: u.origin,
+              publicUrl: u.protocol === "https:" ? u.origin : "",
+              lanCandidates: lanCandidates,
+              secretKey: manualKey || String(payload.key || payload.secret || ""),
+              token: String(payload.token || ""),
+              inviteToken: String(payload.inviteToken || payload.code || ""),
+              deviceId: String(payload.deviceId || payload.hubId || chatSegs.deviceId || ""),
+              engine: String(payload.engine || chatSegs.engine || "").toLowerCase(),
+              sessionId: stripEnginePrefix(
+                String(payload.engine || chatSegs.engine || ""),
+                String(payload.sessionId || chatSegs.sessionId || "")
+              ),
+              alias: String(payload.name || payload.displayName || payload.serverName || u.host),
+            };
+          } catch (_) {
+            return { error: T.invalidInput };
+          }
+        }
+
+        var normalized = raw;
+        if (!/^https?:\/\//i.test(normalized)) {
+          var hostOnly = normalized.split(/[/?#]/, 1)[0].split(":")[0];
+          normalized = (isPrivateHost(hostOnly) ? "http://" : "https://") + normalized;
+        }
+        try {
+          var parsed = new URL(normalized);
+          if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return { error: T.invalidInput };
+          if (parsed.protocol === "http:" && !isPrivateHost(parsed.hostname)) return { error: T.publicHttpBlocked };
+          var extractedKey =
+            manualKey ||
+            parsed.searchParams.get("secret-key") ||
+            parsed.searchParams.get("secret_key") ||
+            parsed.searchParams.get("key") ||
+            "";
+          if (!extractedKey && parsed.hash) {
+            var hm = parsed.hash.match(/(?:^|[#&])k=([^&]+)/);
+            if (hm) extractedKey = decodeURIComponent(hm[1]);
+          }
+          var extractedToken = String(parsed.searchParams.get("token") || "").trim();
+          var pathSegs = parseRemoteChatPathname(parsed.pathname, parsed.searchParams);
+          return {
+            origin: parsed.origin,
+            publicUrl: parsed.protocol === "https:" ? parsed.origin : "",
+            lanCandidates: parsed.protocol === "http:" ? [parsed.origin] : [],
+            secretKey: extractedKey,
+            token: extractedToken,
+            inviteToken: "",
+            deviceId: pathSegs.deviceId || "",
+            engine: pathSegs.engine || "",
+            sessionId: pathSegs.sessionId || "",
+            alias: parsed.host,
+          };
+        } catch (_) {
+          return { error: T.invalidInput };
+        }
+      }
+
+      async function probeBestOrigin(candidates, fallbackOrigin) {
+        var list = [];
+        (candidates || []).forEach(function (c) {
+          if (c && list.indexOf(c) === -1) list.push(c);
+        });
+        if (list.length === 0) return fallbackOrigin || "";
+        var controllers = [];
+        var timers = [];
+        var abortOthers = function (keepIdx) {
+          for (var j = 0; j < controllers.length; j++) {
+            if (j !== keepIdx) {
+              try { controllers[j].abort(); } catch (_) {}
+            }
+          }
+          for (var k = 0; k < timers.length; k++) {
+            clearTimeout(timers[k]);
+          }
+        };
+        return await new Promise(function (resolve) {
+          var settled = false;
+          var remaining = list.length;
+          list.forEach(function (origin, idx) {
+            var ctrl = new AbortController();
+            controllers[idx] = ctrl;
+            timers[idx] = setTimeout(function () {
+              try { ctrl.abort(); } catch (_) {}
+            }, 1100);
+            fetch(origin + "/health", { method: "GET", credentials: "omit", signal: ctrl.signal })
+              .then(function (r) {
+                clearTimeout(timers[idx]);
+                if (!settled && r && r.ok) {
+                  settled = true;
+                  abortOthers(idx);
+                  resolve(origin);
+                  return;
+                }
+                remaining -= 1;
+                if (!settled && remaining <= 0) {
+                  settled = true;
+                  resolve(fallbackOrigin || list[0] || "");
+                }
+              })
+              .catch(function () {
+                clearTimeout(timers[idx]);
+                remaining -= 1;
+                if (!settled && remaining <= 0) {
+                  settled = true;
+                  resolve(fallbackOrigin || list[0] || "");
+                }
+              });
+          });
+        });
+      }
+
+      async function performConnect(rawEndpoint, rawKey) {
+        var parsed = parseConnectInput(rawEndpoint, rawKey);
+        if (parsed.error) {
+          showStatus(parsed.error, "error");
+          return;
+        }
+        if (parsed.sessionId) {
+          savePendingTargetRoute({
+            origin: parsed.origin,
+            deviceId: parsed.deviceId || "",
+            engine: parsed.engine || "",
+            sessionId: parsed.sessionId,
+          });
+        }
+        connectBtn.disabled = true;
+        document.getElementById("txt-connect").textContent = T.connecting;
+        try {
+          var chosenOrigin = await probeBestOrigin(parsed.lanCandidates, parsed.origin);
+          if (!chosenOrigin) chosenOrigin = parsed.origin;
+          var token = "";
+          var peerToken = "";
+          var deviceId = parsed.deviceId || "";
+          var alias = parsed.alias || "";
+
+          if (parsed.secretKey) {
+            var loginRes = await fetch(chosenOrigin + "/api/ui/login", {
+              method: "POST",
+              credentials: "omit",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ key: parsed.secretKey }),
+            });
+            var loginData = await loginRes.json().catch(function () { return {}; });
+            if (!loginRes.ok || !loginData.ok) {
+              throw new Error(loginData.error || ("HTTP " + loginRes.status));
+            }
+            token = String(loginData.token || loginRes.headers.get("x-localmcp-renewed-token") || "");
+            if (loginData.deviceId) deviceId = String(loginData.deviceId);
+            if (loginData.serverName) alias = String(loginData.serverName);
+          } else if (parsed.token) {
+            var tokCheckRes = await fetch(chosenOrigin + "/api/ui/session-check", {
+              method: "GET",
+              credentials: "omit",
+              headers: { Authorization: "Bearer " + parsed.token },
+            });
+            var tokCheckData = await tokCheckRes.json().catch(function () { return {}; });
+            if (!tokCheckRes.ok || !tokCheckData.authenticated) {
+              endpointInput.value = chosenOrigin;
+              showStatus(pendingTargetRoute && pendingTargetRoute.engine ? T.needKeyForSession : T.authNeedKey, "error");
+              keyInput.focus();
+              return;
+            }
+            token = String(tokCheckRes.headers.get("x-localmcp-renewed-token") || parsed.token);
+            if (tokCheckData.deviceId) deviceId = String(tokCheckData.deviceId);
+            if (tokCheckData.serverName) alias = String(tokCheckData.serverName);
+          } else {
+            var checkRes = await fetch(chosenOrigin + "/api/ui/session-check", {
+              method: "GET",
+              credentials: "omit",
+            });
+            var checkData = await checkRes.json().catch(function () { return {}; });
+            if (!checkRes.ok) {
+              throw new Error("HTTP " + checkRes.status);
+            }
+            if (checkData.deviceId) deviceId = String(checkData.deviceId);
+            if (checkData.serverName) alias = String(checkData.serverName);
+            if (!checkData.authenticated) {
+              endpointInput.value = chosenOrigin;
+              showStatus(pendingTargetRoute && pendingTargetRoute.engine ? T.needKeyForSession : T.authNeedKey, "error");
+              keyInput.focus();
+              return;
+            }
+          }
+
+          var resolvedDeviceId = deviceId || ("dev_" + chosenOrigin.replace(/[^a-zA-Z0-9]/g, "_").slice(0, 32));
+          var record = {
+            deviceId: resolvedDeviceId,
+            alias: alias || new URL(chosenOrigin).host,
+            origin: chosenOrigin,
+            publicUrl: parsed.publicUrl || (chosenOrigin.startsWith("https://") ? chosenOrigin : ""),
+            lanCandidates: parsed.lanCandidates || [],
+            token: token,
+            peerToken: peerToken,
+            lastActiveAt: Date.now(),
+          };
+
+          if (window.mcpMobile && typeof window.mcpMobile.saveAndConnectDevice === "function") {
+            window.mcpMobile.saveAndConnectDevice(JSON.stringify(record));
+          }
+
+          var targetRoute = null;
+          if (parsed.sessionId) {
+            targetRoute = {
+              origin: chosenOrigin,
+              deviceId: resolvedDeviceId,
+              engine: parsed.engine || "",
+              sessionId: parsed.sessionId,
+            };
+          } else if (pendingTargetRoute && pendingTargetRoute.sessionId) {
+            targetRoute = {
+              origin: chosenOrigin,
+              deviceId: resolvedDeviceId,
+              engine: pendingTargetRoute.engine || "",
+              sessionId: pendingTargetRoute.sessionId,
+            };
+          }
+          savePendingTargetRoute(null);
+          var nextPath = targetRoute
+            ? buildTargetChatPath(targetRoute.deviceId, targetRoute.engine, targetRoute.sessionId)
+            : buildTargetChatPath(resolvedDeviceId, "", "");
+          if (targetRoute && window.mcpMobile && typeof window.mcpMobile.setPendingRouteJson === "function") {
+            window.mcpMobile.setPendingRouteJson(
+              JSON.stringify({
+                origin: chosenOrigin,
+                deviceId: targetRoute.deviceId,
+                engine: targetRoute.engine,
+                sessionId: targetRoute.sessionId,
+                path: nextPath,
+                url: chosenOrigin + nextPath,
+              })
+            );
+          }
+
+          stopDiscovery();
+          window.location.replace(nextPath);
+        } catch (err) {
+          showStatus(T.loginFailed + String(err && err.message ? err.message : err), "error");
+        } finally {
+          connectBtn.disabled = false;
+          document.getElementById("txt-connect").textContent = T.connect;
+        }
+      }
+
+      function renderSavedDevices() {
+        var devices = [];
+        var activeId = "";
+        try {
+          if (window.mcpMobile && typeof window.mcpMobile.listDevicesJson === "function") {
+            devices = JSON.parse(window.mcpMobile.listDevicesJson() || "[]") || [];
+          }
+          if (window.mcpMobile && typeof window.mcpMobile.getActiveDeviceJson === "function") {
+            var active = JSON.parse(window.mcpMobile.getActiveDeviceJson() || "null");
+            if (active && active.deviceId) activeId = active.deviceId;
+          }
+        } catch (_) {}
+
+        backChatBtn.style.display = activeId ? "inline-flex" : "none";
+        if (!devices.length) {
+          savedPanel.style.display = "none";
+          return;
+        }
+        savedPanel.style.display = "block";
+        savedCount.textContent = String(devices.length);
+        savedList.innerHTML = "";
+        devices.forEach(function (dev) {
+          var row = document.createElement("div");
+          row.className = "dev-item" + (dev.deviceId === activeId ? " is-active" : "");
+          var avatar = document.createElement("span");
+          avatar.className = "dev-avatar";
+          avatar.setAttribute("aria-hidden", "true");
+          avatar.textContent = String(dev.alias || dev.deviceId || "PC").slice(0, 2).toUpperCase();
+          var meta = document.createElement("div");
+          meta.className = "dev-meta";
+          var title = document.createElement("div");
+          title.className = "dev-title";
+          title.textContent = dev.alias || dev.deviceId;
+          var sub = document.createElement("div");
+          sub.className = "dev-sub";
+          sub.textContent = dev.origin || dev.publicUrl || "";
+          meta.appendChild(title);
+          meta.appendChild(sub);
+
+          var ops = document.createElement("div");
+          ops.className = "dev-ops";
+          var openBtn = document.createElement("button");
+          openBtn.type = "button";
+          openBtn.className = "btn btn-sm btn-gold";
+          openBtn.textContent = T.open;
+          openBtn.onclick = async function () {
+            openBtn.disabled = true;
+            var best = await probeBestOrigin(dev.lanCandidates || [], dev.origin || dev.publicUrl);
+            if (window.mcpMobile && typeof window.mcpMobile.selectDevice === "function") {
+              window.mcpMobile.selectDevice(dev.deviceId, best || dev.origin || "");
+            }
+            var nextSavedPath = "/remote/chat";
+            if (pendingTargetRoute && pendingTargetRoute.sessionId) {
+              var resolvedSavedOrigin = best || dev.origin || "";
+              nextSavedPath = buildTargetChatPath(
+                dev.deviceId,
+                pendingTargetRoute.engine || "",
+                pendingTargetRoute.sessionId
+              );
+              if (window.mcpMobile && typeof window.mcpMobile.setPendingRouteJson === "function") {
+                window.mcpMobile.setPendingRouteJson(
+                  JSON.stringify({
+                    origin: resolvedSavedOrigin,
+                    deviceId: dev.deviceId,
+                    engine: pendingTargetRoute.engine || "",
+                    sessionId: pendingTargetRoute.sessionId,
+                    path: nextSavedPath,
+                    url: resolvedSavedOrigin ? resolvedSavedOrigin + nextSavedPath : nextSavedPath,
+                  })
+                );
+              }
+              savePendingTargetRoute(null);
+            }
+            stopDiscovery();
+            window.location.replace(nextSavedPath);
+          };
+          var delBtn = document.createElement("button");
+          delBtn.type = "button";
+          delBtn.className = "btn btn-icon btn-danger";
+          delBtn.setAttribute("aria-label", "Remove");
+          delBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
+          delBtn.onclick = function () {
+            if (window.mcpMobile && typeof window.mcpMobile.removeDevice === "function") {
+              window.mcpMobile.removeDevice(dev.deviceId);
+            }
+            renderSavedDevices();
+          };
+          ops.appendChild(openBtn);
+          ops.appendChild(delBtn);
+          row.appendChild(avatar);
+          row.appendChild(meta);
+          row.appendChild(ops);
+          savedList.appendChild(row);
+        });
+      }
+
+      function renderLanPeers(peers) {
+        lanList.innerHTML = "";
+        if (!Array.isArray(peers) || peers.length === 0) {
+          var empty = document.createElement("div");
+          empty.className = "empty-row";
+          empty.textContent = T.lanEmpty;
+          lanList.appendChild(empty);
+          return;
+        }
+        peers.forEach(function (peer) {
+          var row = document.createElement("div");
+          row.className = "dev-item";
+          var meta = document.createElement("div");
+          meta.className = "dev-meta";
+          var title = document.createElement("div");
+          title.className = "dev-title";
+          title.textContent = peer.displayName || peer.hostname || peer.deviceId;
+          var sub = document.createElement("div");
+          sub.className = "dev-sub";
+          var lanUrl = peer.lanUrl || (peer.address && peer.httpPort ? "http://" + peer.address + ":" + peer.httpPort : "");
+          sub.textContent = lanUrl || peer.publicUrl || peer.deviceId;
+          meta.appendChild(title);
+          meta.appendChild(sub);
+
+          var ops = document.createElement("div");
+          ops.className = "dev-ops";
+          var useBtn = document.createElement("button");
+          useBtn.type = "button";
+          useBtn.className = "btn btn-sm btn-gold";
+          useBtn.textContent = T.lanDirect;
+          useBtn.onclick = function () {
+            endpointInput.value = lanUrl || peer.publicUrl || "";
+            if (window.mcpMobile && typeof window.mcpMobile.hapticTick === "function") {
+              window.mcpMobile.hapticTick();
+            }
+            void performConnect(endpointInput.value, keyInput.value);
+          };
+          ops.appendChild(useBtn);
+          row.appendChild(meta);
+          row.appendChild(ops);
+          lanList.appendChild(row);
+        });
+      }
+
+      function startDiscovery() {
+        try {
+          if (window.mcpMobile && typeof window.mcpMobile.startLanDiscovery === "function") {
+            window.mcpMobile.startLanDiscovery();
+          }
+        } catch (_) {}
+      }
+
+      function stopDiscovery() {
+        try {
+          if (window.mcpMobile && typeof window.mcpMobile.stopLanDiscovery === "function") {
+            window.mcpMobile.stopLanDiscovery();
+          }
+        } catch (_) {}
+      }
+
+      function syncThemeUi() {
+        var dark = document.documentElement.classList.contains("dark");
+        var mode = document.documentElement.dataset.themeMode || "auto";
+        document.getElementById("txt-mode").textContent = dark ? "// ECLIPSE" : "// ZENITH";
+        if (window.mcpMobile && typeof window.mcpMobile.syncTheme === "function") {
+          window.mcpMobile.syncTheme(mode, dark, dark ? "#111110" : "#f5f4f1");
+        }
+      }
+
+      document.getElementById("btn-theme").onclick = function () {
+        var cur = localStorage.getItem("lmcp_ui_theme") || "auto";
+        var next = cur === "auto" ? "light" : cur === "light" ? "dark" : "auto";
+        localStorage.setItem("lmcp_ui_theme", next);
+        var mq = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)");
+        var dark = next === "dark" || (next === "auto" && Boolean(mq && mq.matches));
+        document.documentElement.classList.toggle("dark", dark);
+        document.documentElement.dataset.themeMode = next;
+        document.documentElement.style.colorScheme = dark ? "dark" : "light";
+        syncThemeUi();
+      };
+
+      document.getElementById("btn-scan").onclick = function () {
+        if (window.mcpMobile && typeof window.mcpMobile.startQrScan === "function") {
+          window.mcpMobile.startQrScan();
+        }
+      };
+
+      backChatBtn.onclick = function () {
+        stopDiscovery();
+        window.location.replace("/remote/chat");
+      };
+
+      document.getElementById("connect-form").onsubmit = function (ev) {
+        ev.preventDefault();
+        void performConnect(endpointInput.value, keyInput.value);
+      };
+
+      window.__lmcpOnQrScanned = function (rawText) {
+        var clean = String(rawText || "").trim();
+        if (!clean) return;
+        endpointInput.value = clean;
+        showStatus(T.scannedReady, "ok");
+        void performConnect(clean, keyInput.value);
+      };
+
+      function handleIncomingDeepLinkInput(rawUri) {
+        var clean = String(rawUri || "").trim();
+        if (!clean) return;
+        var parsed = parseConnectInput(clean, "");
+        if (parsed && !parsed.error && parsed.origin) {
+          if (parsed.engine && parsed.sessionId) {
+            savePendingTargetRoute({
+              origin: parsed.origin,
+              deviceId: parsed.deviceId || "",
+              engine: parsed.engine,
+              sessionId: parsed.sessionId,
+            });
+          }
+          endpointInput.value = parsed.secretKey || parsed.token ? clean : parsed.origin;
+        } else {
+          endpointInput.value = clean;
+        }
+        void performConnect(clean, keyInput.value);
+      }
+
+      window.__lmcpOnDeepLink = function (uri) {
+        handleIncomingDeepLinkInput(uri);
+      };
+
+      window.__lmcpOnLanPeersUpdated = function (jsonText) {
+        try {
+          var peers = JSON.parse(String(jsonText || "[]"));
+          renderLanPeers(peers);
+        } catch (_) {}
+      };
+
+      var appUpdateBar = document.getElementById("app-update-bar");
+      var appUpdateBarText = document.getElementById("app-update-bar-text");
+      var appUpdateBarBtn = document.getElementById("btn-update-bar-action");
+      var appUpdateBarClose = document.getElementById("btn-update-bar-close");
+      var appUpdateBarProgress = document.getElementById("app-update-bar-progress");
+      var appVerBadge = document.getElementById("app-ver-badge");
+      var appUpdateMeta = document.getElementById("app-update-meta");
+      var btnCheckUpdate = document.getElementById("btn-check-update");
+      var btnChPreview = document.getElementById("btn-ch-preview");
+      var btnChStable = document.getElementById("btn-ch-stable");
+      var appUpdateState = null;
+
+      function fmtUpdateBytes(n) {
+        var b = Number(n || 0);
+        if (!isFinite(b) || b <= 0) return "";
+        if (b >= 1024 * 1024) return (b / (1024 * 1024)).toFixed(2) + " MB";
+        return Math.max(1, Math.round(b / 1024)) + " KB";
+      }
+
+      function renderAppUpdateState(upd) {
+        appUpdateState = upd && typeof upd === "object" ? upd : {};
+        var st = String(appUpdateState.status || "idle");
+        var ch = String(appUpdateState.channel || "preview") === "stable" ? "stable" : "preview";
+        var curVer = String(appUpdateState.currentVersionName || "");
+        if (!curVer && window.mcpMobile && typeof window.mcpMobile.getAppVersion === "function") {
+          curVer = String(window.mcpMobile.getAppVersion() || "");
+        }
+        if (curVer) appVerBadge.textContent = "v" + curVer;
+
+        btnChPreview.classList.toggle("is-active", ch === "preview");
+        btnChStable.classList.toggle("is-active", ch === "stable");
+
+        var sizeText = fmtUpdateBytes(appUpdateState.sizeBytes);
+        var dlText = fmtUpdateBytes(appUpdateState.downloadedBytes);
+        var pct = Math.max(0, Math.min(100, Number(appUpdateState.progress || 0)));
+        var hasNewer = Number(appUpdateState.latestVersionCode || 0) > Number(appUpdateState.currentVersionCode || 0);
+        var isBusy = st === "checking" || st === "downloading" || st === "verifying";
+
+        btnChPreview.disabled = isBusy;
+        btnChStable.disabled = isBusy;
+        btnCheckUpdate.disabled = isBusy;
+
+        if (hasNewer && (st === "available" || st === "installing" || st === "permission_required" || st === "error")) {
+          btnCheckUpdate.textContent = T.updNow + (sizeText ? " (" + sizeText + ")" : "");
+          btnCheckUpdate.className = "btn btn-sm btn-gold";
+        } else if (st === "checking") {
+          btnCheckUpdate.textContent = T.updChecking;
+          btnCheckUpdate.className = "btn btn-sm";
+        } else {
+          btnCheckUpdate.textContent = T.updCheck;
+          btnCheckUpdate.className = "btn btn-sm";
+        }
+
+        if (st === "available") {
+          appUpdateMeta.textContent = "v" + (appUpdateState.latestVersionName || "") + (sizeText ? " · " + sizeText : "");
+        } else if (st === "downloading") {
+          appUpdateMeta.textContent = T.updDownloading + " " + pct + "%";
+        } else if (st === "verifying") {
+          appUpdateMeta.textContent = T.updVerifying;
+        } else if (st === "permission_required") {
+          appUpdateMeta.textContent = T.updPermRequired;
+        } else if (st === "up_to_date") {
+          appUpdateMeta.textContent = T.updUpToDate;
+        } else if (st === "error") {
+          appUpdateMeta.textContent =
+            appUpdateState.errorCode === "sha256_mismatch"
+              ? T.updShaMismatch
+              : appUpdateState.errorCode === "not_found"
+                ? T.updChannelEmpty
+                : T.updFailed;
+        } else {
+          appUpdateMeta.textContent = ch === "stable" ? T.updStable : T.updPreview;
+        }
+
+        var showBar =
+          (st === "available" && !appUpdateState.dismissed) ||
+          st === "downloading" ||
+          st === "verifying" ||
+          st === "permission_required" ||
+          st === "installing" ||
+          (st === "error" && (appUpdateState.errorCode === "sha256_mismatch" || appUpdateState.errorCode === "download_failed"));
+
+        appUpdateBar.className =
+          "update-bar" + (showBar ? " is-visible" : "") + (st === "error" ? " is-error" : "");
+        if (!showBar) return;
+
+        var showAct = false;
+        var showCls = false;
+        var showProg = false;
+        if (st === "available") {
+          appUpdateBarText.textContent = T.updAvailable + (sizeText ? " (" + sizeText + ")" : "");
+          showAct = true;
+          showCls = true;
+        } else if (st === "downloading") {
+          appUpdateBarText.textContent = T.updDownloading + " " + pct + "%" + (sizeText && dlText ? " (" + dlText + "/" + sizeText + ")" : "");
+          showProg = true;
+        } else if (st === "verifying") {
+          appUpdateBarText.textContent = T.updVerifying;
+          showProg = true;
+        } else if (st === "permission_required") {
+          appUpdateBarText.textContent = T.updPermRequired;
+          showCls = true;
+        } else if (st === "installing") {
+          appUpdateBarText.textContent = T.updInstalling;
+          showAct = true;
+          showCls = true;
+        } else if (st === "error") {
+          appUpdateBarText.textContent = appUpdateState.errorCode === "sha256_mismatch" ? T.updShaMismatch : T.updFailed;
+          showAct = hasNewer;
+          showCls = true;
+        }
+        appUpdateBarBtn.textContent = T.updNow;
+        appUpdateBarBtn.style.display = showAct ? "inline-flex" : "none";
+        appUpdateBarClose.style.display = showCls ? "inline-flex" : "none";
+        appUpdateBarProgress.style.display = showProg ? "block" : "none";
+        appUpdateBarProgress.style.width = (st === "verifying" ? 100 : pct) + "%";
+      }
+
+      window.__lmcpOnAppUpdateState = function (jsonText) {
+        try {
+          renderAppUpdateState(JSON.parse(String(jsonText || "{}")));
+        } catch (_) {}
+      };
+
+      btnChPreview.onclick = function () {
+        if (window.mcpMobile && typeof window.mcpMobile.setUpdateChannel === "function") {
+          window.mcpMobile.setUpdateChannel("preview");
+        }
+      };
+      btnChStable.onclick = function () {
+        if (window.mcpMobile && typeof window.mcpMobile.setUpdateChannel === "function") {
+          window.mcpMobile.setUpdateChannel("stable");
+        }
+      };
+      btnCheckUpdate.onclick = function () {
+        var st = String((appUpdateState && appUpdateState.status) || "idle");
+        var hasNewer =
+          appUpdateState &&
+          Number(appUpdateState.latestVersionCode || 0) > Number(appUpdateState.currentVersionCode || 0);
+        if (hasNewer && (st === "available" || st === "installing" || st === "permission_required" || st === "error")) {
+          if (window.mcpMobile && typeof window.mcpMobile.startAppUpdate === "function") {
+            window.mcpMobile.startAppUpdate();
+          }
+        } else if (window.mcpMobile && typeof window.mcpMobile.checkForAppUpdate === "function") {
+          window.mcpMobile.checkForAppUpdate(true);
+        }
+      };
+      appUpdateBarBtn.onclick = function () {
+        if (window.mcpMobile && typeof window.mcpMobile.startAppUpdate === "function") {
+          window.mcpMobile.startAppUpdate();
+        }
+      };
+      appUpdateBarClose.onclick = function () {
+        if (window.mcpMobile && typeof window.mcpMobile.dismissAppUpdate === "function") {
+          window.mcpMobile.dismissAppUpdate();
+        } else {
+          appUpdateBar.classList.remove("is-visible");
+        }
+      };
+
+      try {
+        if (window.mcpMobile && typeof window.mcpMobile.getAppUpdateStateJson === "function") {
+          renderAppUpdateState(JSON.parse(String(window.mcpMobile.getAppUpdateStateJson() || "{}")));
+        } else {
+          renderAppUpdateState({});
+        }
+      } catch (_) {
+        renderAppUpdateState({});
+      }
+
+      window.__lmcpHandleNativeBack = function () {
+        if (backChatBtn.style.display !== "none") {
+          stopDiscovery();
+          window.location.replace("/remote/chat");
+          return true;
+        }
+        return false;
+      };
+
+      window.addEventListener("pagehide", stopDiscovery);
+      document.addEventListener("visibilitychange", function () {
+        if (document.hidden) stopDiscovery();
+        else startDiscovery();
+      });
+
+      syncThemeUi();
+      renderSavedDevices();
+      startDiscovery();
+
+      var params = new URLSearchParams(window.location.search);
+      if (params.get("reason") === "auth_expired") {
+        showStatus(T.expiredHint, "error");
+      }
+      try {
+        if (window.mcpMobile && typeof window.mcpMobile.consumePendingDeepLink === "function") {
+          var pending = String(window.mcpMobile.consumePendingDeepLink() || "").trim();
+          if (pending) {
+            handleIncomingDeepLinkInput(pending);
+          }
+        }
+      } catch (_) {}
+    })();
+  </script>
+</body>
+</html>
