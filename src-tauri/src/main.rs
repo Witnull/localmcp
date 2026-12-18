@@ -5,7 +5,7 @@ use std::env;
 use std::fs;
 use std::io::{BufRead, BufReader, Cursor};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use tauri::menu::{Menu, MenuItem};
@@ -202,7 +202,7 @@ fn ensure_runtime_extracted(data_dir: &Path, boot: &Arc<Mutex<BootStatus>>) -> R
     Ok(target_dir)
 }
 
-fn spawn_node_bridge(runtime_dir: &Path, data_dir: &Path) -> Result<(Child, BridgeInfo), String> {
+fn spawn_node_bridge(runtime_dir: &Path, data_dir: &Path) -> Result<(Child, BridgeInfo, BufReader<ChildStdout>), String> {
     #[cfg(target_os = "windows")]
     let bundled_node = runtime_dir.join("bin").join("node.exe");
     #[cfg(not(target_os = "windows"))]
