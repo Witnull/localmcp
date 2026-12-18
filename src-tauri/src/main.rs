@@ -14,6 +14,9 @@ use tauri::{Manager, RunEvent, State, WindowEvent};
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
 
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
+
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -37,8 +40,25 @@ fn resolve_data_dir() -> PathBuf {
             return PathBuf::from(v);
         }
     }
+    #[cfg(target_os = "windows")]
     if let Ok(la) = env::var("LOCALAPPDATA") {
         return PathBuf::from(la).join("LocalMCP");
+    }
+    #[cfg(target_os = "macos")]
+    if let Ok(home) = env::var("HOME") {
+        return PathBuf::from(home)
+            .join("Library")
+            .join("Application Support")
+            .join("LocalMCP");
+    }
+    #[cfg(target_os = "linux")]
+    if let Ok(xdg) = env::var("XDG_DATA_HOME") {
+        if !xdg.trim().is_empty() {
+            return PathBuf::from(xdg).join("LocalMCP");
+        }
+    }
+    if let Ok(home) = env::var("HOME") {
+        return PathBuf::from(home).join(".local").join("share").join("LocalMCP");
     }
     env::temp_dir().join("LocalMCP")
 }
@@ -83,6 +103,17 @@ fn run_clean_uninstall(purge_all: bool) {
         cmd.creation_flags(CREATE_NO_WINDOW);
         let _ = cmd.spawn();
     }
+
+    #[cfg(unix)]
+    {
+        let _ = fs::remove_dir_all(&runtime_dir);
+        if purge_all {
+            let _ = fs::remove_dir_all(&data_dir);
+        }
+        if !exe_path.as_os_str().is_empty() {
+            let _ = fs::remove_file(&exe_path);
+        }
+    }
 }
 
 fn ensure_runtime_extracted(data_dir: &Path) -> Result<PathBuf, String> {
@@ -114,12 +145,21 @@ fn ensure_runtime_extracted(data_dir: &Path) -> Result<PathBuf, String> {
             }
             let mut out_file = fs::File::create(&out_path).map_err(|e| format!("Create file error: {e}"))?;
             std::io::copy(&mut file, &mut out_file).map_err(|e| format!("Extract error: {e}"))?;
+
+            #[cfg(unix)]
+            {
+                let in_bin = rel_path.starts_with("bin/");
+                if in_bin {
+                    let _ = fs::set_permissions(&out_path, fs::Permissions::from_mode(0o755));
+                } else if let Some(mode) = file.unix_mode() {
+                    let _ = fs::set_permissions(&out_path, fs::Permissions::from_mode(mode));
+                }
+            }
         }
     }
 
     fs::write(&ready_marker, hash).map_err(|e| format!("Failed writing ready marker: {e}"))?;
 
-    // Prune older runtime versions automatically
     if let Ok(entries) = fs::read_dir(&runtime_root) {
         for entry in entries.flatten() {
             let p = entry.path();
@@ -133,7 +173,11 @@ fn ensure_runtime_extracted(data_dir: &Path) -> Result<PathBuf, String> {
 }
 
 fn spawn_node_bridge(runtime_dir: &Path, data_dir: &Path) -> Result<(Child, BridgeInfo), String> {
+    #[cfg(target_os = "windows")]
     let bundled_node = runtime_dir.join("bin").join("node.exe");
+    #[cfg(not(target_os = "windows"))]
+    let bundled_node = runtime_dir.join("bin").join("node");
+
     let node_bin = if bundled_node.exists() {
         bundled_node
     } else {

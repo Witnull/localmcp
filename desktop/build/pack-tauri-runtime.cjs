@@ -61,21 +61,27 @@ async function main() {
   });
   fs.rmSync(path.join(STAGE_DIR, "package-lock.json"), { force: true });
 
-  // 4. Bundle node.exe and cloudflared.exe into bin/
+  // 4. Bundle node and cloudflared into bin/
   const binDir = path.join(STAGE_DIR, "bin");
   fs.mkdirSync(binDir, { recursive: true });
 
-  if (process.platform === "win32") {
-    fs.copyFileSync(process.execPath, path.join(binDir, "node.exe"));
-    console.log(`[pack-tauri-runtime] Bundled node.exe from ${process.execPath}`);
+  const nodeDest = path.join(binDir, process.platform === "win32" ? "node.exe" : "node");
+  fs.copyFileSync(process.execPath, nodeDest);
+  if (process.platform !== "win32") {
+    fs.chmodSync(nodeDest, 0o755);
   }
+  console.log(`[pack-tauri-runtime] Bundled ${path.basename(nodeDest)} from ${process.execPath}`);
 
   try {
     const cfBin = await ensureCloudflaredBinary({ rootDir: ROOT_DIR, platform: process.platform, arch: process.arch });
     const cfPath = typeof cfBin === "string" ? cfBin : cfBin?.path || cfBin?.binPath;
     if (cfPath && fs.existsSync(cfPath)) {
-      fs.copyFileSync(cfPath, path.join(binDir, process.platform === "win32" ? "cloudflared.exe" : "cloudflared"));
-      console.log(`[pack-tauri-runtime] Bundled cloudflared from ${cfPath}`);
+      const cfDest = path.join(binDir, process.platform === "win32" ? "cloudflared.exe" : "cloudflared");
+      fs.copyFileSync(cfPath, cfDest);
+      if (process.platform !== "win32") {
+        fs.chmodSync(cfDest, 0o755);
+      }
+      console.log(`[pack-tauri-runtime] Bundled ${path.basename(cfDest)} from ${cfPath}`);
     }
   } catch (err) {
     console.warn(`[pack-tauri-runtime] Warning: could not bundle cloudflared: ${err?.message || err}`);

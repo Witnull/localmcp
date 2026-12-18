@@ -26,7 +26,11 @@ function resolveDataDir() {
     const base = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
     return path.join(base, "LocalMCP");
   }
-  return path.join(os.homedir(), ".localmcp");
+  if (process.platform === "darwin") {
+    return path.join(os.homedir(), "Library", "Application Support", "LocalMCP");
+  }
+  const xdg = process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share");
+  return path.join(xdg, "localmcp");
 }
 
 function isSafeExternalUrl(raw) {
@@ -38,29 +42,44 @@ function isSafeExternalUrl(raw) {
   }
 }
 
+function pipeToCommand(cmd, args, text) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, args, { windowsHide: true, stdio: ["pipe", "ignore", "pipe"] });
+    let stderr = "";
+    child.stderr.on("data", (d) => { stderr += d; });
+    child.on("error", reject);
+    child.on("close", (code) => (code === 0 ? resolve() : reject(new Error(stderr || `${cmd} exit ${code}`))));
+    child.stdin.end(text, "utf8");
+  });
+}
+
 async function copyToClipboard(text) {
   const str = String(text ?? "");
   if (process.platform === "win32") {
-    await new Promise((resolve, reject) => {
-      const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "Set-Clipboard -Value ([Console]::In.ReadToEnd())"], {
-        windowsHide: true,
-        stdio: ["pipe", "ignore", "pipe"],
-      });
-      let stderr = "";
-      child.stderr.on("data", (d) => { stderr += d; });
-      child.on("error", reject);
-      child.on("close", (code) => (code === 0 ? resolve() : reject(new Error(stderr || `clip exit ${code}`))));
-      child.stdin.end(str, "utf8");
-    });
+    await pipeToCommand("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "Set-Clipboard -Value ([Console]::In.ReadToEnd())"], str);
     return;
   }
-  throw new Error("Clipboard copy is only supported on Windows in bridge mode.");
+  if (process.platform === "darwin") {
+    await pipeToCommand("pbcopy", [], str);
+    return;
+  }
+  for (const [cmd, args] of [["wl-copy", []], ["xclip", ["-selection", "clipboard"]], ["xsel", ["--clipboard", "--input"]]]) {
+    try {
+      await pipeToCommand(cmd, args, str);
+      return;
+    } catch {}
+  }
+  throw new Error("No clipboard utility found (install wl-copy, xclip, or xsel).");
 }
 
 async function openExternalUrl(url) {
   if (!isSafeExternalUrl(url)) throw new Error("Blocked unsafe URL");
   if (process.platform === "win32") {
     spawn("cmd.exe", ["/c", "start", "", url], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+  } else if (process.platform === "darwin") {
+    spawn("open", [url], { detached: true, stdio: "ignore" }).unref();
+  } else {
+    spawn("xdg-open", [url], { detached: true, stdio: "ignore" }).unref();
   }
 }
 
@@ -68,6 +87,10 @@ async function openLocalPath(targetPath) {
   const resolved = path.resolve(String(targetPath || ""));
   if (process.platform === "win32") {
     spawn("explorer.exe", [resolved], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+  } else if (process.platform === "darwin") {
+    spawn("open", [resolved], { detached: true, stdio: "ignore" }).unref();
+  } else {
+    spawn("xdg-open", [resolved], { detached: true, stdio: "ignore" }).unref();
   }
 }
 
@@ -107,27 +130,36 @@ async function applyWindowsStartup(enabled, silent) {
 }
 
 function launchCleanUninstall({ exePath, dataDir, runtimeDir, purgeAllData }) {
-  if (process.platform !== "win32") return;
-  const psLines = [
-    "Start-Sleep -Milliseconds 900",
-    "Remove-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' -Name 'LocalMCP' -ErrorAction SilentlyContinue",
-    "Remove-Item -Path 'HKCU:\\Software\\Classes\\localmcp' -Recurse -Force -ErrorAction SilentlyContinue",
-  ];
-  if (runtimeDir) {
-    psLines.push(`Remove-Item -LiteralPath '${runtimeDir.replace(/'/g, "''")}' -Recurse -Force -ErrorAction SilentlyContinue`);
+  if (process.platform === "win32") {
+    const psLines = [
+      "Start-Sleep -Milliseconds 900",
+      "Remove-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' -Name 'LocalMCP' -ErrorAction SilentlyContinue",
+      "Remove-Item -Path 'HKCU:\\Software\\Classes\\localmcp' -Recurse -Force -ErrorAction SilentlyContinue",
+    ];
+    if (runtimeDir) {
+      psLines.push(`Remove-Item -LiteralPath '${runtimeDir.replace(/'/g, "''")}' -Recurse -Force -ErrorAction SilentlyContinue`);
+    }
+    if (purgeAllData && dataDir) {
+      psLines.push(`Remove-Item -LiteralPath '${dataDir.replace(/'/g, "''")}' -Recurse -Force -ErrorAction SilentlyContinue`);
+    }
+    if (exePath && fs.existsSync(exePath)) {
+      psLines.push(`Remove-Item -LiteralPath '${exePath.replace(/'/g, "''")}' -Force -ErrorAction SilentlyContinue`);
+    }
+    const encoded = Buffer.from(psLines.join("\n"), "utf16le").toString("base64");
+    spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", encoded], {
+      detached: true,
+      stdio: "ignore",
+      windowsHide: true,
+    }).unref();
+    return;
   }
-  if (purgeAllData && dataDir) {
-    psLines.push(`Remove-Item -LiteralPath '${dataDir.replace(/'/g, "''")}' -Recurse -Force -ErrorAction SilentlyContinue`);
-  }
-  if (exePath && fs.existsSync(exePath)) {
-    psLines.push(`Remove-Item -LiteralPath '${exePath.replace(/'/g, "''")}' -Force -ErrorAction SilentlyContinue`);
-  }
-  const encoded = Buffer.from(psLines.join("\n"), "utf16le").toString("base64");
-  spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", encoded], {
-    detached: true,
-    stdio: "ignore",
-    windowsHide: true,
-  }).unref();
+
+  const shQuote = (s) => `'${String(s).replace(/'/g, "'\\''")}'`;
+  const cmds = ["sleep 1"];
+  if (runtimeDir) cmds.push(`rm -rf ${shQuote(runtimeDir)}`);
+  if (purgeAllData && dataDir) cmds.push(`rm -rf ${shQuote(dataDir)}`);
+  if (exePath && fs.existsSync(exePath)) cmds.push(`rm -f ${shQuote(exePath)}`);
+  spawn("/bin/sh", ["-c", cmds.join("; ")], { detached: true, stdio: "ignore" }).unref();
 }
 
 async function startBridge() {
