@@ -27,8 +27,21 @@ function readTailLines(filePath, maxBytes = 128 * 1024) {
   return text.trim().split(/\r?\n/).filter(Boolean);
 }
 
-function auditFields({ time, tool, ok, authKind, durationMs, caller }) {
-  return { time, tool, ok, authKind, durationMs, ...(caller ? { caller } : {}) };
+function auditFields({ time, tool, ok, authKind, durationMs, caller, detail, cwd, path: filePath, command, exitCode, error }) {
+  return {
+    time,
+    tool,
+    ok,
+    authKind,
+    durationMs,
+    ...(caller ? { caller } : {}),
+    ...(cwd ? { cwd } : {}),
+    ...(filePath ? { path: filePath } : {}),
+    ...(command ? { command } : {}),
+    ...(typeof exitCode === "number" ? { exitCode } : {}),
+    ...(detail ? { detail } : {}),
+    ...(error ? { error } : {}),
+  };
 }
 
 export function createAuditLogger({ auditDir, maxMemoryEvents = 200 }) {

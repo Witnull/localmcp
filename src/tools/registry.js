@@ -1,3 +1,39 @@
+function summarizeAuditArgs(toolName, args) {
+  if (!args || typeof args !== "object") return {};
+  const redact = (s) =>
+    String(s || "")
+      .replace(/(secret-key=|x-secret-key[=: ]+|token\s*[=:]\s*["']?|password\s*[=:]\s*["']?)[^\s&"']+/gi, "$1[REDACTED]")
+      .replace(/\s+/g, " ")
+      .trim();
+  const clip = (s, max = 160) => {
+    const clean = redact(s);
+    return clean.length > max ? clean.slice(0, max - 1) + "…" : clean;
+  };
+  const out = {};
+  if (typeof args.cwd === "string" && args.cwd.trim()) out.cwd = clip(args.cwd, 120);
+  if (typeof args.path === "string" && args.path.trim()) out.path = clip(args.path, 140);
+  else if (typeof args.filePath === "string" && args.filePath.trim()) out.path = clip(args.filePath, 140);
+  else if (typeof args.target === "string" && args.target.trim()) out.path = clip(args.target, 140);
+  if (Array.isArray(args.command) && args.command.length) out.command = args.command.slice(0, 8).map((c) => clip(c, 40));
+  const detailParts = [];
+  if (typeof args.script === "string" && args.script.trim()) {
+    const firstLines = args.script.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#")).slice(0, 2).join(" ; ");
+    if (firstLines) detailParts.push(clip(firstLines, 160));
+  } else if (typeof args.command === "string" && args.command.trim()) {
+    detailParts.push(clip(args.command, 160));
+  }
+  if (typeof args.pattern === "string" && args.pattern.trim()) detailParts.push("pattern=" + clip(args.pattern, 60));
+  if (typeof args.query === "string" && args.query.trim()) detailParts.push("query=" + clip(args.query, 80));
+  if (typeof args.content === "string" && args.content.trim() && toolName === "search_files") detailParts.push("content=" + clip(args.content, 60));
+  if (typeof args.action === "string" && args.action.trim()) detailParts.push("action=" + clip(args.action, 40));
+  if (typeof args.app === "string" && args.app.trim()) detailParts.push("app=" + clip(args.app, 50));
+  if (typeof args.url === "string" && args.url.trim()) detailParts.push("url=" + clip(args.url, 100));
+  if (args.x !== undefined && args.y !== undefined) detailParts.push(`(${args.x},${args.y})`);
+  if (Array.isArray(args.keys) && args.keys.length) detailParts.push("keys=" + args.keys.join("+"));
+  if (detailParts.length) out.detail = detailParts.join(" · ");
+  return out;
+}
+
 import { createHash } from "node:crypto";
 import { statSync } from "node:fs";
 import { errorResult } from "../core/protocol.js";
@@ -353,21 +389,26 @@ export function createToolRegistry({
           result = attachUpdateNoticeToToolResult(rawResult, updateNotice, toolName);
         }
       }
+      const auditExtra = summarizeAuditArgs(toolName, argsToValidate);
       await audit.record({
         tool: toolName,
         ok: !result?.isError,
         authKind: authContext.kind,
         durationMs: Date.now() - started,
         ...(callerId ? { caller: callerId } : {}),
+        ...auditExtra,
       });
       return result;
     } catch (error) {
+      const auditExtra = summarizeAuditArgs(toolName, argsToValidate);
       await audit.record({
         tool: toolName,
         ok: false,
         authKind: authContext.kind,
         durationMs: Date.now() - started,
         ...(callerId ? { caller: callerId } : {}),
+        ...auditExtra,
+        error: String(error instanceof Error ? error.message : error).slice(0, 160),
       });
       return errorResult(error);
     }

@@ -10233,11 +10233,17 @@ class RuntimeManager extends EventEmitter {
 
     const handleLine = (line) => {
       if (this.generation !== gen) return;
+      if (onLine) onLine(line);
+      if (
+        source === "tunnel" &&
+        /ICMP proxy feature is disabled|Cannot determine default origin certificate path|The user running cloudflared has a GID|Your free tunnel has started/i.test(line)
+      ) {
+        return;
+      }
       const safeLine = redact(line);
       const stamped = `${new Date().toISOString()} ${safeLine}\n`;
       this.appendBoundedLog(logFile, stamped);
       this.emit("log-line", { source, line: stamped.trimEnd() });
-      if (onLine) onLine(line);
     };
 
     for (const stream of [child.stdout, child.stderr]) {
@@ -12180,8 +12186,12 @@ class RuntimeManager extends EventEmitter {
             );
           }
           if (obj.caller) parts.push(String(obj.caller));
+          if (obj.cwd) parts.push(`cwd=${obj.cwd}`);
           if (obj.path) parts.push(obj.path);
           if (Array.isArray(obj.command)) parts.push(obj.command.join(" "));
+          if (obj.detail) parts.push(String(obj.detail));
+          if (typeof obj.exitCode === "number" && obj.exitCode !== 0) parts.push(`exit=${obj.exitCode}`);
+          if (obj.error) parts.push(`err=${obj.error}`);
           if (obj.target && parts.length === 0) parts.push(obj.target);
           if (obj.x !== undefined && obj.y !== undefined) parts.push(`(${obj.x}, ${obj.y})`);
           if (Array.isArray(obj.keys)) parts.push(obj.keys.join("+"));
@@ -12226,8 +12236,16 @@ class RuntimeManager extends EventEmitter {
     const records = lines.map((rawLine, idx) => {
       const clean = redact(rawLine);
       let level = "info";
-      if (/\b(ERR|ERROR|FTL|FATAL)\b/i.test(clean)) level = "error";
-      else if (/\b(WARN|WARNING)\b/i.test(clean)) level = "warn";
+      const cfLevel = source === "tunnel" ? clean.match(/\s(INF|WRN|ERR|FTL|DBG)\s/) : null;
+      if (cfLevel) {
+        if (cfLevel[1] === "ERR" || cfLevel[1] === "FTL") level = "error";
+        else if (cfLevel[1] === "WRN") level = "warn";
+        else level = "info";
+      } else if (/\b(ERR|ERROR|FTL|FATAL)\b/i.test(clean) && !/\berror=(?:nil|""|''|null)\b/i.test(clean)) {
+        level = "error";
+      } else if (/\b(WRN|WARN|WARNING)\b/i.test(clean)) {
+        level = "warn";
+      }
       const timeMatch = clean.match(/^(\d{4}-\d{2}-\d{2}T[^\s]+)/);
       return {
         id: `${source}-${idx}`,
