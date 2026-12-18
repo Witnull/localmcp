@@ -4293,8 +4293,8 @@ class RuntimeManager extends EventEmitter {
       autoConnect: false,
       autoCopyOnConnect: !hasConfiguredFixedDomain({ cfAuthHostname: seedCfHost }),
       autoCopyOnConnectExplicit: false,
-      autoUpdate: true,
-      updatePolicy: DEFAULT_UPDATE_POLICY,
+      autoUpdate: false,
+      updatePolicy: "disabled",
       updateChannel: normalizeUpdateChannel("", this.appVersion),
       notifyAgentOnUpdate: true,
       updateMirrorUrls: [],
@@ -7137,7 +7137,7 @@ class RuntimeManager extends EventEmitter {
     if (isFrpConfigReady(this.settings)) {
       order.push("frp_custom");
     }
-    order.push("localhost_run", "cloudflare_quick");
+    order.push("cloudflare_quick", "localhost_run");
     if (!tunActive) {
       order.push("tunnl_gg");
     }
@@ -7146,12 +7146,12 @@ class RuntimeManager extends EventEmitter {
 
   getProviderLabel(id) {
     const map = {
-      auto: "智能路由",
+      auto: "Auto Route",
       tunnl_gg: "Tunnl.gg",
       localhost_run: "localhost.run",
-      cloudflare_quick: "CF 临时隧道",
-      cloudflare_auth: "CF 账号授权",
-      frp_custom: "自定义 FRP",
+      cloudflare_quick: "CF Quick Tunnel",
+      cloudflare_auth: "CF Named Tunnel",
+      frp_custom: "Custom FRP",
       tailscale_funnel: "Tailscale Funnel",
     };
     return map[id] || id;
