@@ -587,16 +587,11 @@ function getPermDefs(platform, permsCopy, uiCopyOrLocale) {
 }
 
 const TEMP_TUNNEL_PROVIDER_IDS = [
-  "auto",
   "cloudflare_quick",
-  "tunnl_gg",
-  "localhost_run",
 ];
 
 const FIXED_TUNNEL_PROVIDER_IDS = [
   "cloudflare_auth",
-  "tailscale_funnel",
-  "frp_custom",
 ];
 
 const TUNNEL_PROVIDER_IDS = [
@@ -4494,7 +4489,6 @@ export default function App() {
   const accessConfigItems = [
     { id: "access", label: dCopy.nav.accessChannel || dCopy.settings.accessHeading, icon: Link2 },
     { id: "perms", label: dCopy.nav.perms, icon: Shield },
-    { id: "agents", label: dCopy.nav.agents, icon: Workflow },
     { id: "guide", label: dCopy.nav.guide, icon: FileText },
     { id: "skills", label: dCopy.nav.skills, icon: Package },
     { id: "packs", label: dCopy.nav.packs, icon: Layers },
@@ -4520,24 +4514,9 @@ export default function App() {
   const isSettingsHubView = isSettingsRootView || isAccessConfigView;
   const subnavLevel = isAccessConfigView ? "access" : "root";
   const isWorkbenchView = view === "messages" || view === "contacts";
-  const hasUpdateNotice =
-    (state.settings?.updatePolicy || "auto_hot_notify_restart") !== "disabled" &&
-    Boolean(state.updateInfo?.hasUpdate || state.updateInfo?.needsFullInstaller);
+  const hasUpdateNotice = false;
   const pendingQuestionsBadge = Number(state?.pendingQuestionCount || 0);
   const primaryRailItems = [
-    {
-      id: "messages",
-      label: UI_COPY.workbench?.rooms?.tabMessages || "Chats",
-      icon: MessageSquare,
-      active: view === "messages",
-      badge: pendingQuestionsBadge,
-    },
-    {
-      id: "contacts",
-      label: UI_COPY.workbench?.rooms?.tabContacts || "Contacts",
-      icon: Users,
-      active: view === "contacts",
-    },
     {
       id: "connect",
       label: dCopy.nav.connectRail || dCopy.nav.connect,
