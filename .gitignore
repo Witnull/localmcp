@@ -3,7 +3,6 @@ node_modules/
 .env.*
 GUIDE.md
 .bin/
-bin/
 .mcp-logs/
 .mcp-audit/
 .mcp-artifacts/
