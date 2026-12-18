@@ -80,26 +80,26 @@ class DesktopErrorBoundary extends React.Component {
       }
       this.setState({ statusTip: okTip });
     } catch (err) {
-      this.setState({ statusTip: `复制失败：${err?.message || err}` });
+      this.setState({ statusTip: `Copy failed: ${err?.message || err}` });
     }
   }
 
   async handleRepairUpdate() {
-    this.setState({ busy: true, statusTip: "正在检查并拉取最新修复版..." });
+    this.setState({ busy: true, statusTip: "Checking and fetching latest fix..." });
     try {
       const res = await desktopApi?.invoke?.("repairViaUpdate");
       if (res?.upToDate) {
         this.setState({
           busy: false,
-          statusTip: "当前已是最新版本，请点击「打开最新下载页」或复制下方终端命令覆盖安装。",
+          statusTip: "Already on the latest version. Click \"Open Download Page\" or copy the terminal command below to reinstall.",
         });
       } else {
-        this.setState({ statusTip: "已拉取最新修复版，正在自动安装并重启..." });
+        this.setState({ statusTip: "Latest build downloaded; installing and restarting..." });
       }
     } catch (err) {
       this.setState({
         busy: false,
-        statusTip: `在线修复失败：${err?.message || err}，请打开下载页或使用终端单行命令覆盖安装。`,
+        statusTip: `Online repair failed: ${err?.message || err}. Open the download page or run the terminal command to reinstall.`,
       });
     }
   }
@@ -113,12 +113,12 @@ class DesktopErrorBoundary extends React.Component {
         window.open(url, "_blank", "noopener");
       }
     } catch (err) {
-      this.setState({ statusTip: `打开下载页失败：${err?.message || err}` });
+      this.setState({ statusTip: `Failed to open download page: ${err?.message || err}` });
     }
   }
 
   async handleResetDefaults() {
-    this.setState({ busy: true, statusTip: "正在备份原配置并重置为默认配置..." });
+    this.setState({ busy: true, statusTip: "Backing up current config and resetting to defaults..." });
     try {
       if (desktopApi?.invoke) {
         await desktopApi.invoke("resetSettingsToDefaults", { reload: true });
@@ -126,7 +126,7 @@ class DesktopErrorBoundary extends React.Component {
         window.location.reload();
       }
     } catch (err) {
-      this.setState({ busy: false, statusTip: `重置失败：${err?.message || err}` });
+      this.setState({ busy: false, statusTip: `Reset failed: ${err?.message || err}` });
     }
   }
 
@@ -154,7 +154,7 @@ class DesktopErrorBoundary extends React.Component {
               <button
                 type="button"
                 className="win-btn"
-                aria-label="最小化"
+                aria-label="Minimize"
                 onClick={() => desktopApi?.invoke?.("winMinimize")}
               >
                 <Minus size={ICON_SIZE.sm} strokeWidth={ICON_STROKE} className={ICON_CLS.sm} />
@@ -162,7 +162,7 @@ class DesktopErrorBoundary extends React.Component {
               <button
                 type="button"
                 className="win-btn is-close"
-                aria-label="关闭"
+                aria-label="Close"
                 onClick={() => desktopApi?.invoke?.("winClose")}
               >
                 <X size={ICON_SIZE.sm} strokeWidth={ICON_STROKE} className={ICON_CLS.sm} />
@@ -173,7 +173,7 @@ class DesktopErrorBoundary extends React.Component {
         <div className="flex flex-1 flex-col items-center justify-center gap-3 overflow-y-auto p-6">
           <div className="w-full max-w-2xl rounded-[3px] border border-border border-t-2 border-t-[#e0ac42] bg-card p-5 dark:border-t-[#dfb053]">
             <div className="font-mono text-[13px] text-muted-foreground">[ UI // RECOVER ]</div>
-            <div className="mt-1 text-[16px] font-semibold">界面渲染出现异常 · 恢复救生艇</div>
+            <div className="mt-1 text-[16px] font-semibold">UI Render Error · Recovery Mode</div>
             <div className="mt-1 break-all font-mono text-[13px] text-muted-foreground select-text">
               {msg}
             </div>
@@ -186,7 +186,7 @@ class DesktopErrorBoundary extends React.Component {
                   className="cursor-pointer rounded-[2px] border border-foreground/20 bg-[#dfb053] px-3.5 py-1.5 text-[13.5px] font-semibold text-[#16130d] hover:bg-[#e7be6a] disabled:opacity-60"
                   onClick={() => this.handleRepairUpdate()}
                 >
-                  一键拉取最新修复版
+                  Download & Install Latest Fix
                 </button>
               )}
               <button
@@ -195,18 +195,18 @@ class DesktopErrorBoundary extends React.Component {
                 onClick={() =>
                   this.copyTextWithTip(
                     agentText,
-                    "已复制！直接发给 Codex / Claude / Antigravity 助手即可自动解锁修复"
+                    "Copied! Send this to your AI assistant to diagnose and fix."
                   )
                 }
               >
-                复制给 AI 助手（解锁/自动修复）
+                Copy Diagnostics for AI Assistant
               </button>
               <button
                 type="button"
                 className="cursor-pointer rounded-[2px] border border-border bg-muted/40 px-3.5 py-1.5 text-[13.5px] font-medium text-foreground hover:bg-muted/70"
                 onClick={() => this.handleOpenRelease()}
               >
-                打开最新下载页
+                Open Download Page
               </button>
               <button
                 type="button"
@@ -214,7 +214,7 @@ class DesktopErrorBoundary extends React.Component {
                 className="cursor-pointer rounded-[2px] border border-border bg-transparent px-3.5 py-1.5 text-[13.5px] font-medium text-muted-foreground hover:text-foreground"
                 onClick={() => window.location.reload()}
               >
-                重新加载界面
+                Reload UI
               </button>
             </div>
 
@@ -225,11 +225,11 @@ class DesktopErrorBoundary extends React.Component {
                 onClick={() =>
                   this.copyTextWithTip(
                     this.state.cliRepairCmd,
-                    "已复制终端命令，粘贴到终端回车即可覆盖升级（保留原有配置）"
+                    "Terminal command copied; paste and run to reinstall (keeps your config)."
                   )
                 }
               >
-                复制终端命令
+                Copy Terminal Command
               </button>
               <button
                 type="button"
@@ -237,7 +237,7 @@ class DesktopErrorBoundary extends React.Component {
                 className="cursor-pointer rounded-[2px] border border-border bg-transparent px-3 py-1 text-[13px] font-medium text-muted-foreground hover:text-foreground"
                 onClick={() => this.handleResetDefaults()}
               >
-                重置默认配置
+                Reset to Default Config
               </button>
               {desktopApi?.invoke && (
                 <button
@@ -245,7 +245,7 @@ class DesktopErrorBoundary extends React.Component {
                   className="cursor-pointer rounded-[2px] border border-border bg-transparent px-3 py-1 text-[13px] font-medium text-muted-foreground hover:text-foreground"
                   onClick={() => desktopApi.invoke("openDataDir")}
                 >
-                  打开配置目录
+                  Open Config Folder
                 </button>
               )}
             </div>

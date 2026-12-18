@@ -161,13 +161,13 @@ function resolveFooterUpdateBadge(updateInfo, settings, navCopy) {
     const pct = Math.max(0, Math.min(99, Number(updateInfo.downloadProgress) || 0));
     return {
       kind: "downloading",
-      label: String(navCopy?.updateDownloadingTip || "更新下载 {pct}%").replace("{pct}", String(pct)),
+      label: String(navCopy?.updateDownloadingTip || "Downloading update {pct}%").replace("{pct}", String(pct)),
     };
   }
   if (updateInfo.verifying) {
     return {
       kind: "verifying",
-      label: String(navCopy?.updateVerifyingTip || "更新预检中"),
+      label: String(navCopy?.updateVerifyingTip || "Verifying update"),
     };
   }
   if (updateInfo.readyToApply && updateInfo.hasUpdate) {
@@ -175,7 +175,7 @@ function resolveFooterUpdateBadge(updateInfo, settings, navCopy) {
     if (!ver) return null;
     return {
       kind: "ready",
-      label: String(navCopy?.updateReadyTip || "v{ver} 已就绪").replace("{ver}", ver),
+      label: String(navCopy?.updateReadyTip || "v{ver} ready").replace("{ver}", ver),
     };
   }
   return null;
@@ -541,16 +541,16 @@ function formatAuditEntry(rec, idx = 0, logsCopy, uiCopyOrLocale) {
           (typeof obj.exitCode === "number" && obj.exitCode !== 0);
         const authText = obj.authKind
           ? obj.authKind === "secret-key"
-            ? logsCopy?.authSecret || "密钥鉴权"
+            ? logsCopy?.authSecret || "Key auth"
             : obj.authKind === "ui-session"
-            ? logsCopy?.authCockpit || "远程工作台"
+            ? logsCopy?.authCockpit || "Remote Workbench"
             : obj.authKind === "oauth"
             ? "OAuth"
             : String(obj.authKind)
           : "";
         const durationText = typeof obj.durationMs === "number" ? `${obj.durationMs}ms` : "";
         const parts = [];
-        if (isError) parts.push(logsCopy?.auditFailed || "调用失败");
+        if (isError) parts.push(logsCopy?.auditFailed || "Call failed");
         if (durationText) parts.push(durationText);
         if (authText) parts.push(authText);
         const toolMeta = localizeToolMeta(obj.tool, uiCopyOrLocale);
@@ -580,24 +580,24 @@ function formatAuditEntry(rec, idx = 0, logsCopy, uiCopyOrLocale) {
 function getPermDefs(platform, permsCopy, uiCopyOrLocale) {
   const p = permsCopy || {};
   const list = [
-    { key: "ALLOW_WRITES", code: "FS.WRITE", title: p.writes || "文件写入", desc: localizePermDescription("ALLOW_WRITES", uiCopyOrLocale) },
-    { key: "ALLOW_SHELL", code: "SH.EXEC", title: p.shell || "命令执行", desc: localizePermDescription("ALLOW_SHELL", uiCopyOrLocale) },
-    { key: "ALLOW_SCREENSHOT", code: "UI.SNAP", title: p.screenshot || "屏幕截图", desc: localizePermDescription("ALLOW_SCREENSHOT", uiCopyOrLocale) },
-    { key: "ALLOW_OPEN", code: "OS.OPEN", title: p.open || "打开应用与链接", desc: localizePermDescription("ALLOW_OPEN", uiCopyOrLocale) },
-    { key: "ALLOW_GUI", code: "UI.CTRL", title: p.gui || "后台桌面与键鼠控制", desc: localizePermDescription("ALLOW_GUI", uiCopyOrLocale) },
+    { key: "ALLOW_WRITES", code: "FS.WRITE", title: p.writes || "File write", desc: localizePermDescription("ALLOW_WRITES", uiCopyOrLocale) },
+    { key: "ALLOW_SHELL", code: "SH.EXEC", title: p.shell || "Shell execution", desc: localizePermDescription("ALLOW_SHELL", uiCopyOrLocale) },
+    { key: "ALLOW_SCREENSHOT", code: "UI.SNAP", title: p.screenshot || "Screenshots", desc: localizePermDescription("ALLOW_SCREENSHOT", uiCopyOrLocale) },
+    { key: "ALLOW_OPEN", code: "OS.OPEN", title: p.open || "Open apps & links", desc: localizePermDescription("ALLOW_OPEN", uiCopyOrLocale) },
+    { key: "ALLOW_GUI", code: "UI.CTRL", title: p.gui || "Desktop & input control", desc: localizePermDescription("ALLOW_GUI", uiCopyOrLocale) },
   ];
   if (platform === "darwin") {
     list.push({
       key: "ALLOW_APPLESCRIPT",
       code: "OS.ASCR",
-      title: p.applescript || "AppleScript 自动化",
+      title: p.applescript || "AppleScript automation",
       desc: localizePermDescription("ALLOW_APPLESCRIPT", uiCopyOrLocale),
     });
   }
   list.push({
     key: "ALLOW_AGENTS",
     code: "AG.HUB",
-    title: p.agents || "智能体调度与通知",
+    title: p.agents || "Agent dispatch & notify",
     desc: localizePermDescription("ALLOW_AGENTS", uiCopyOrLocale),
   });
   return list;
@@ -964,7 +964,7 @@ function LibraryPage({
       const next = await api.invoke("setSkillPinned", { name: skill.name, pinned });
       if (next?.pinLimitReached) {
         const limit = String(next.maxPinnedSkills || 10);
-        pushToast?.((libCopy.skillPinLimitToast || "最多置顶 {n} 个常用技能").replace("{n}", limit));
+        pushToast?.((libCopy.skillPinLimitToast || "Pin up to {n} favorite skills").replace("{n}", limit));
         return;
       }
       if (seq === mutationSeqRef.current) {
@@ -1060,7 +1060,7 @@ function LibraryPage({
     const tabs = [
       {
         id: "all",
-        label: (libCopy.allSkillsTab || "全部 ({n})").replace("{n}", String(library?.skills?.length || 0)),
+        label: (libCopy.allSkillsTab || "All ({n})").replace("{n}", String(library?.skills?.length || 0)),
         isDefault: false,
       },
     ];
@@ -1151,7 +1151,7 @@ function LibraryPage({
     const hh = String(d.getHours()).padStart(2, "0");
     const mm = String(d.getMinutes()).padStart(2, "0");
     const ss = String(d.getSeconds()).padStart(2, "0");
-    return (libCopy.quotaUpdatedAt || "采集 {time}").replace("{time}", `${hh}:${mm}:${ss}`);
+    return (libCopy.quotaUpdatedAt || "Updated {time}").replace("{time}", `${hh}:${mm}:${ss}`);
   }, [quotaData?.generatedAt, libCopy.quotaUpdatedAt]);
 
   const isInitialLoading = !library && (revalidating || busy);
@@ -1193,7 +1193,7 @@ function LibraryPage({
               [ AGENTS // {library ? installedAgentRows.length : "--"} ]
             </span>
             <h3 className="text-[14.5px] font-semibold text-foreground">
-              {(libCopy.installedAgentsHeading || "本机智能体（已安装 {n} 个）").replace(
+              {(libCopy.installedAgentsHeading || "Local agents ({n} installed)").replace(
                 "{n}",
                 library ? String(installedAgentRows.length) : "--"
               )}
@@ -1202,11 +1202,11 @@ function LibraryPage({
           <div className="hg-panel shrink-0 overflow-hidden rounded-[3px]">
             <div className="hg-hatch grid h-9 grid-cols-[172px_84px_minmax(0,1fr)_56px_124px_60px] items-center gap-2 border-b border-border px-3.5 font-mono text-[13px] text-muted-foreground">
               <span className="truncate whitespace-nowrap">{libCopy.colName}</span>
-              <span className="truncate whitespace-nowrap">{libCopy.colProgram || "程序"}</span>
+              <span className="truncate whitespace-nowrap">{libCopy.colProgram || "Program"}</span>
               <span className="min-w-0 truncate whitespace-nowrap">{libCopy.colSkillDir || libCopy.colLocation}</span>
               <span className="whitespace-nowrap text-center">{libCopy.openDirBtn}</span>
               <span className="whitespace-nowrap text-right">{libCopy.colSkillStatus}</span>
-              <span className="whitespace-nowrap text-right">{libCopy.colSessionAccess || "接入会话"}</span>
+              <span className="whitespace-nowrap text-right">{libCopy.colSessionAccess || "Session access"}</span>
             </div>
             <div className="divide-y divide-border">
               {isInitialLoading && (
@@ -1225,7 +1225,7 @@ function LibraryPage({
                     </div>
                   ))}
                   <div className="px-3.5 py-2 font-mono text-[13px] text-muted-foreground">
-                    {libCopy.loadingList || "正在加载..."}
+                    {libCopy.loadingList || "Loading..."}
                   </div>
                 </>
               )}
@@ -1246,17 +1246,17 @@ function LibraryPage({
                 const countText = libCopy.skillUnit.replace("{n}", String(row.skillCount));
                 const issueStatusText =
                   row.agentIssue === "not_logged_in"
-                    ? libCopy.statusNotLoggedIn || "未登录"
+                    ? libCopy.statusNotLoggedIn || "Not signed in"
                     : row.agentIssue === "not_configured"
-                    ? libCopy.statusNotConfigured || "未配置"
+                    ? libCopy.statusNotConfigured || "Not configured"
                     : row.agentActivationMode === "needs_desktop_open"
-                    ? libCopy.statusNeedsDesktopOpen || "待打开"
+                    ? libCopy.statusNeedsDesktopOpen || "Open app"
                     : "";
                 const statusText =
                   row.status === "session" && issueStatusText
                     ? issueStatusText
                     : row.status === "ready" && row.acpSupported
-                    ? libCopy.statusAcpReady || "ACP 就绪"
+                    ? libCopy.statusAcpReady || "ACP ready"
                     : statusTextMap[row.status] || libCopy.statusDetected;
                 const isRunning = row.status === "running";
                 const isMissing = row.status === "missing";
@@ -1360,8 +1360,8 @@ function LibraryPage({
                           onClick={() => handleLaunchAgent(row)}
                         >
                           {launchingEngine === row.engine
-                            ? libCopy.launchingAgentBtn || "启动中"
-                            : libCopy.launchAgentBtn || "启动"}
+                            ? libCopy.launchingAgentBtn || "Launching"
+                            : libCopy.launchAgentBtn || "Launch"}
                         </Button>
                       ) : (
                         <span
@@ -1425,7 +1425,7 @@ function LibraryPage({
                   [ QUOTA // {quotaModels.length} ]
                 </span>
                 <h3 className="text-[14.5px] font-semibold text-foreground">
-                  {libCopy.quotaSectionHeading || "引擎额度与用量"}
+                  {libCopy.quotaSectionHeading || "Engine quota & usage"}
                 </h3>
               </div>
               <div className="flex items-center gap-2.5">
@@ -1449,8 +1449,8 @@ function LibraryPage({
                   />
                   <span>
                     {quotaLoading
-                      ? libCopy.quotaRefreshingBtn || sessionCopy.quotaRefreshing || "刷新中..."
-                      : libCopy.quotaRefreshBtn || sessionCopy.quotaRefresh || "刷新额度"}
+                      ? libCopy.quotaRefreshingBtn || sessionCopy.quotaRefreshing || "Refreshing..."
+                      : libCopy.quotaRefreshBtn || sessionCopy.quotaRefresh || "Refresh quota"}
                   </span>
                 </Button>
               </div>
@@ -1473,7 +1473,7 @@ function LibraryPage({
               </div>
             ) : quotaModels.length === 0 ? (
               <div className="hg-panel rounded-[3px] px-4 py-5 text-[13.5px] text-muted-foreground">
-                {libCopy.quotaEmpty || "暂未检测到已安装或已配置额度的智能体引擎"}
+                {libCopy.quotaEmpty || "No installed or quota-configured agent engines detected"}
               </div>
             ) : (
               <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
@@ -1510,7 +1510,7 @@ function LibraryPage({
                             <span className="shrink-0 font-mono text-[13px] text-muted-foreground tabular-nums">
                               {/^[¥$€£]/.test(m.creditsBalance)
                                 ? m.creditsBalance
-                                : `${sessionCopy.quotaCredits || "额度点"} ${m.creditsBalance}`}
+                                : `${sessionCopy.quotaCredits || "Credits"} ${m.creditsBalance}`}
                             </span>
                           ) : null}
                         </div>
@@ -1569,7 +1569,7 @@ function LibraryPage({
                                 ))}
                                 {hiddenTierCount > 0 ? (
                                   <span className="font-mono text-[13px] text-muted-foreground tabular-nums">
-                                    {(libCopy.quotaMoreTiers || "+{n} 项").replace(
+                                    {(libCopy.quotaMoreTiers || "+{n} more").replace(
                                       "{n}",
                                       String(hiddenTierCount)
                                     )}
@@ -1592,16 +1592,16 @@ function LibraryPage({
                                   ? p.quotaText
                                   : statusErr
                                   ? p.errorCode === "timeout"
-                                    ? sessionCopy.quotaProviderProbeTimeout || "查询超时"
+                                    ? sessionCopy.quotaProviderProbeTimeout || "Query timed out"
                                     : p.errorCode === "auth_failed" && p.httpStatus
-                                    ? (sessionCopy.quotaProviderProbeAuthErr || "认证失败 ({status})").replace(
+                                    ? (sessionCopy.quotaProviderProbeAuthErr || "Auth failed ({status})").replace(
                                         "{status}",
                                         String(p.httpStatus)
                                       )
-                                    : sessionCopy.quotaProviderProbeErr || "查询失败"
+                                    : sessionCopy.quotaProviderProbeErr || "Query failed"
                                   : isOfficial
-                                  ? sessionCopy.quotaSourceOfficial || "官方"
-                                  : libCopy.quotaRingThirdParty || sessionCopy.quotaSourceThirdParty || "第三方";
+                                  ? sessionCopy.quotaSourceOfficial || "Official"
+                                  : libCopy.quotaRingThirdParty || sessionCopy.quotaSourceThirdParty || "Third-party";
 
                                 return (
                                   <div
@@ -1611,8 +1611,8 @@ function LibraryPage({
                                     <div className="flex min-w-0 flex-1 items-center gap-1.5">
                                       <span className="shrink-0 rounded-[2px] border border-border bg-muted/50 px-1 font-mono text-[13px] text-muted-foreground">
                                         {isOfficial
-                                          ? sessionCopy.quotaSourceOfficial || "官方"
-                                          : libCopy.quotaRingThirdParty || sessionCopy.quotaSourceThirdParty || "第三方"}
+                                          ? sessionCopy.quotaSourceOfficial || "Official"
+                                          : libCopy.quotaRingThirdParty || sessionCopy.quotaSourceThirdParty || "Third-party"}
                                       </span>
                                       <span
                                         className="truncate text-foreground"
@@ -1639,7 +1639,7 @@ function LibraryPage({
                               })}
                               {hiddenProviderCount > 0 ? (
                                 <span className="font-mono text-[13px] text-muted-foreground tabular-nums">
-                                  {(libCopy.quotaMoreTiers || "+{n} 项").replace(
+                                  {(libCopy.quotaMoreTiers || "+{n} more").replace(
                                     "{n}",
                                     String(hiddenProviderCount)
                                   )}
@@ -1653,7 +1653,7 @@ function LibraryPage({
 
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border pt-2 font-mono text-[13px] text-muted-foreground tabular-nums">
                         <span>
-                          {`${sessionCopy.quotaRecentSessions || "近期会话"} ${m.usage.sessionCount}`}
+                          {`${sessionCopy.quotaRecentSessions || "Recent sessions"} ${m.usage.sessionCount}`}
                         </span>
                         {m.usage.latestModel && !isPlaceholderModelName(m.usage.latestModel) ? (
                           <span className="max-w-[180px] truncate" title={m.usage.latestModel}>
@@ -1662,7 +1662,7 @@ function LibraryPage({
                         ) : null}
                         {m.usage.totalTokensObserved > 0 ? (
                           <span>
-                            {`${sessionCopy.quotaCumulative || "累计观测"} ${formatTokensCompact(
+                            {`${sessionCopy.quotaCumulative || "Total observed"} ${formatTokensCompact(
                               m.usage.totalTokensObserved
                             )}`}
                           </span>
@@ -1694,7 +1694,7 @@ function LibraryPage({
                   {libCopy.skillsHeading}
                 </span>
                 <span className="shrink-0 rounded-[2px] border border-[var(--hg-accent)]/60 bg-[var(--hg-accent)]/10 px-1.5 py-0.5 font-mono text-[13px] text-[var(--hg-accent-text)]">
-                  {(libCopy.defaultSourceBadge || "默认 · {name}").replace(
+                  {(libCopy.defaultSourceBadge || "Default · {name}").replace(
                     "{name}",
                     activeDirDisplayName || "—"
                   )}
@@ -1712,7 +1712,7 @@ function LibraryPage({
                     <PopoverTrigger asChild>
                       <Button size="sm" variant="outline" disabled={busy} className="gap-1 font-mono">
                         <span>
-                          {(libCopy.foundDirsBtn || "已发现 {n} 个").replace(
+                          {(libCopy.foundDirsBtn || "Found {n}").replace(
                             "{n}",
                             String(discoveredDirs.length)
                           )}
@@ -1811,7 +1811,7 @@ function LibraryPage({
                       : libCopy.indexHeading.replace("{n}", String(library.skills.length))}
                   </h2>
                   <span className="font-mono text-[13px] text-muted-foreground tabular-nums">
-                    {(libCopy.exposedCountMeta || "已暴露 {x} / {y}")
+                    {(libCopy.exposedCountMeta || "Exposed {x} / {y}")
                       .replace("{x}", String(exposedCount))
                       .replace("{y}", String(filteredSkills.length))}
                   </span>
@@ -1824,7 +1824,7 @@ function LibraryPage({
                     disabled={busy || filteredSkills.length === 0 || exposedCount === filteredSkills.length}
                     onClick={() => handleToggleSkillsBatch(true)}
                   >
-                    {libCopy.exposeAllBtn || "全开"}
+                    {libCopy.exposeAllBtn || "Enable all"}
                   </Button>
                   <Button
                     type="button"
@@ -1833,7 +1833,7 @@ function LibraryPage({
                     disabled={busy || filteredSkills.length === 0 || exposedCount === 0}
                     onClick={() => handleToggleSkillsBatch(false)}
                   >
-                    {libCopy.hideAllBtn || "全关"}
+                    {libCopy.hideAllBtn || "Disable all"}
                   </Button>
                   <Input
                     type="text"
@@ -1864,7 +1864,7 @@ function LibraryPage({
                       <span>{tab.label}</span>
                       {tab.isDefault && (
                         <span className="text-[13px] opacity-85">
-                          · {libCopy.defaultTag || "默认"}
+                          · {libCopy.defaultTag || "Default"}
                         </span>
                       )}
                     </button>
@@ -1885,8 +1885,8 @@ function LibraryPage({
                         {activeScopeRow && (
                           <span className="inline-flex w-[56px] shrink-0 justify-center rounded-[2px] border border-border bg-muted/40 px-1.5 py-0.5 font-mono text-[13px] leading-tight text-muted-foreground">
                             {isShared
-                              ? libCopy.skillSourceShared || "主目录"
-                              : libCopy.skillSourceLocal || "独立"}
+                              ? libCopy.skillSourceShared || "Shared"
+                              : libCopy.skillSourceLocal || "Local"}
                           </span>
                         )}
                         <span
@@ -1968,7 +1968,7 @@ function LibraryPage({
                     [ INDEX // -- ]
                   </span>
                   <span className="font-mono text-[13.5px] text-muted-foreground">
-                    {libCopy.loadingList || "正在加载..."}
+                    {libCopy.loadingList || "Loading..."}
                   </span>
                 </div>
               </div>
@@ -2010,7 +2010,7 @@ function LibraryPage({
                   </div>
                 ))}
                 <div className="py-2 font-mono text-[13px] text-muted-foreground">
-                  {libCopy.loadingList || "正在加载..."}
+                  {libCopy.loadingList || "Loading..."}
                 </div>
               </>
             )}
@@ -3388,7 +3388,7 @@ export default function App() {
 
   const handleSaveNewColorScheme = useCallback(
     ({ name, previewLight, previewDark, light, dark }) => {
-      const cleanName = String(name || "").trim() || `自定义 ${customSchemes.length + 1}`;
+      const cleanName = String(name || "").trim() || `Custom ${customSchemes.length + 1}`;
       const existing = customSchemes.find((s) => s.name === cleanName);
       const id = existing?.id || `custom-${Date.now().toString(36)}`;
       const entry = {
@@ -3407,7 +3407,7 @@ export default function App() {
       saveCustomSchemes(nextList);
       setActiveSchemeId(id);
       saveActiveSchemeId(id);
-      pushToast(`已保存外观「${cleanName}」`);
+      pushToast(`Saved theme "${cleanName}"`);
     },
     [colorConfig, customSchemes, pushToast]
   );
@@ -3425,7 +3425,7 @@ export default function App() {
           dark: { ...DEFAULT_DARK_TOKENS },
         });
       }
-      pushToast("已删除自定义配色方案");
+      pushToast("Deleted custom color scheme");
     },
     [activeSchemeId, customSchemes, pushToast]
   );
@@ -3669,12 +3669,12 @@ export default function App() {
         obj?.status === "error" ||
         (typeof obj?.exitCode === "number" && obj.exitCode !== 0);
       const parts = [];
-      if (isError) parts.push("调用失败");
+      if (isError) parts.push("Call failed");
       if (typeof obj?.durationMs === "number") parts.push(`${obj.durationMs}ms`);
       if (obj?.authKind) {
         parts.push(
           obj.authKind === "secret-key"
-            ? "密钥鉴权"
+            ? "Key auth"
             : obj.authKind === "oauth"
             ? "OAuth"
             : String(obj.authKind)
@@ -4056,22 +4056,22 @@ export default function App() {
     return [
       {
         key: "public",
-        label: UI_COPY.remoteModal.endpointPublic || "公网",
+        label: UI_COPY.remoteModal.endpointPublic || "Public",
         ...pub,
-        disabledText: UI_COPY.remoteModal.tunnelOff || "未开启公网隧道",
+        disabledText: UI_COPY.remoteModal.tunnelOff || "Public tunnel off",
       },
       {
         key: "lan",
-        label: UI_COPY.remoteModal.endpointLan || "局域网",
+        label: UI_COPY.remoteModal.endpointLan || "LAN",
         ...lan,
         disabledText:
           lan.reason === "no_lan_ip"
-            ? UI_COPY.remoteModal.lanUnavailable || "未检测到局域网"
-            : UI_COPY.remoteModal.lanLoopbackOnly || "仅本机监听",
+            ? UI_COPY.remoteModal.lanUnavailable || "LAN unavailable"
+            : UI_COPY.remoteModal.lanLoopbackOnly || "Localhost only",
       },
       {
         key: "local",
-        label: UI_COPY.remoteModal.endpointLocal || "本机",
+        label: UI_COPY.remoteModal.endpointLocal || "Local",
         ...loc,
         disabledText: "",
       },
@@ -4637,7 +4637,7 @@ export default function App() {
     Boolean(updateErrorText) &&
     Boolean(updateErrorInfoMessage) &&
     (updateErrorText === updateErrorInfoMessage ||
-      updateErrorText === `下载或预检失败: ${updateErrorInfoMessage}`);
+      updateErrorText === `Download or verification failed: ${updateErrorInfoMessage}`);
   const showUpdateErrorRow = Boolean(updateErrorText) && !updateErrorIsDownloadSummary;
 
   const guideRuleCount = guideText
@@ -7004,7 +7004,7 @@ export default function App() {
                     >
                       {displayedLogs.length === 0 ? (
                         <div className="text-muted-foreground">
-                          {logLoading ? dCopy.library.loadingList || "正在加载..." : dCopy.logs.empty}
+                          {logLoading ? dCopy.library.loadingList || "Loading..." : dCopy.logs.empty}
                         </div>
                       ) : (
                         displayedLogs.map((r) =>
@@ -8226,7 +8226,7 @@ export default function App() {
                         </span>
                         <span className="inline-flex shrink-0 items-center gap-1.5 font-mono text-[13px] text-muted-foreground">
                           <span>
-                            {collabPolicy.defaultRestrictedSandbox ? "默认只读沙箱" : "放行全部权限"}
+                            {collabPolicy.defaultRestrictedSandbox ? "Read-only sandbox" : "Allow all permissions"}
                           </span>
                           <ChevronRight size={ICON_SIZE.sm} strokeWidth={ICON_STROKE} className={ICON_CLS.sm} />
                         </span>
@@ -9871,7 +9871,7 @@ export default function App() {
           <div
             role="dialog"
             aria-modal="true"
-            aria-label={UI_COPY.protocolPair?.title || "设备互联配对"}
+            aria-label={UI_COPY.protocolPair?.title || "Device pairing"}
             className="hg-modal-card w-full max-w-[440px] overflow-hidden rounded-[3px] border border-border bg-popover text-popover-foreground shadow-[0_18px_40px_-14px_rgba(0,0,0,0.62)]"
           >
             <span className="block h-[2px] w-full bg-[var(--hg-accent)]" />
@@ -9881,13 +9881,13 @@ export default function App() {
                   [ {UI_COPY.protocolPair?.tag || "PEER // JOIN"} ]
                 </span>
                 <span className="truncate text-[15px] font-semibold text-foreground">
-                  {UI_COPY.protocolPair?.title || "设备互联配对"}
+                  {UI_COPY.protocolPair?.title || "Device pairing"}
                 </span>
               </div>
               <button
                 type="button"
                 disabled={protocolJoinState.busy}
-                aria-label={UI_COPY.protocolPair?.closeLabel || "关闭"}
+                aria-label={UI_COPY.protocolPair?.closeLabel || "Close"}
                 className="inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[2px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
                 onClick={() => setProtocolJoinState(null)}
               >
@@ -9900,7 +9900,7 @@ export default function App() {
                   <Link2 size={ICON_SIZE.md} strokeWidth={ICON_STROKE} className={ICON_CLS.md} />
                 </span>
                 <p className="text-[14px] font-medium leading-relaxed text-foreground">
-                  {UI_COPY.protocolPair?.prompt || "检测到设备配对口令，是否立即关联该设备？"}
+                  {UI_COPY.protocolPair?.prompt || "Device pairing code detected. Link this device now?"}
                 </p>
               </div>
               <div className="flex flex-col gap-1.5 rounded-[2px] border border-border bg-muted/35 px-3 py-2.5 text-[13px]">
@@ -9909,7 +9909,7 @@ export default function App() {
                   protocolJoinState.parsed.origin) && (
                   <div className="flex items-baseline justify-between gap-3">
                     <span className="shrink-0 text-muted-foreground">
-                      {UI_COPY.protocolPair?.targetLabel || "目标节点"}
+                      {UI_COPY.protocolPair?.targetLabel || "Target node"}
                     </span>
                     <span className="truncate font-mono font-medium text-foreground">
                       {protocolJoinState.parsed.name ||
@@ -9921,7 +9921,7 @@ export default function App() {
                 {protocolJoinState.parsed.deviceId && (
                   <div className="flex items-baseline justify-between gap-3">
                     <span className="shrink-0 text-muted-foreground">
-                      {UI_COPY.protocolPair?.deviceLabel || "设备 ID"}
+                      {UI_COPY.protocolPair?.deviceLabel || "Device ID"}
                     </span>
                     <span className="truncate font-mono font-medium text-foreground">
                       {protocolJoinState.parsed.deviceId}
@@ -9931,7 +9931,7 @@ export default function App() {
                 {protocolJoinState.parsed.code && (
                   <div className="flex items-baseline justify-between gap-3">
                     <span className="shrink-0 text-muted-foreground">
-                      {UI_COPY.protocolPair?.codeLabel || "配对口令"}
+                      {UI_COPY.protocolPair?.codeLabel || "Pairing code"}
                     </span>
                     <span className="truncate font-mono font-medium text-foreground">
                       {protocolJoinState.parsed.code}
@@ -9940,7 +9940,7 @@ export default function App() {
                 )}
                 <div className="flex items-baseline justify-between gap-3">
                   <span className="shrink-0 text-muted-foreground">
-                    {UI_COPY.protocolPair?.uriLabel || "协议地址"}
+                    {UI_COPY.protocolPair?.uriLabel || "Protocol URI"}
                   </span>
                   <span className="truncate font-mono text-foreground">
                     {protocolJoinState.parsed.protocolUri}
@@ -9960,7 +9960,7 @@ export default function App() {
                   disabled={protocolJoinState.busy}
                   onClick={() => setProtocolJoinState(null)}
                 >
-                  {UI_COPY.protocolPair?.cancelBtn || "取消"}
+                  {UI_COPY.protocolPair?.cancelBtn || "Cancel"}
                 </Button>
                 <Button
                   type="button"
@@ -9991,12 +9991,12 @@ export default function App() {
                       void refreshPeersState();
                       const okMsg =
                         result.pendingBackend && !result.handledByEvent
-                          ? UI_COPY.protocolPair?.pendingToast || "已检测到配对口令并派发关联事件"
-                          : UI_COPY.protocolPair?.successToast || "已发起设备关联请求";
+                          ? UI_COPY.protocolPair?.pendingToast || "Pairing code detected; link event dispatched"
+                          : UI_COPY.protocolPair?.successToast || "Device link request sent";
                       pushToast(okMsg);
                     } else {
                       const errMsg = String(
-                        result?.error || UI_COPY.protocolPair?.errorToast || "设备关联失败"
+                        result?.error || UI_COPY.protocolPair?.errorToast || "Device link failed"
                       );
                       setProtocolJoinState((prev) =>
                         prev ? { ...prev, busy: false, error: errMsg } : null
@@ -10006,8 +10006,8 @@ export default function App() {
                   }}
                 >
                   {protocolJoinState.busy
-                    ? UI_COPY.protocolPair?.connectingBtn || "关联中..."
-                    : UI_COPY.protocolPair?.confirmBtn || "立即关联"}
+                    ? UI_COPY.protocolPair?.connectingBtn || "Linking..."
+                    : UI_COPY.protocolPair?.confirmBtn || "Link now"}
                 </Button>
               </div>
             </div>

@@ -20,10 +20,10 @@ function normalizePublicOrigin(rawUrl) {
   try {
     parsed = new URL(withScheme);
   } catch {
-    throw new Error("公网 HTTPS 地址格式无效，例如 https://mcp.example.com");
+    throw new Error("Invalid public HTTPS URL format, e.g. https://mcp.example.com");
   }
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-    throw new Error("公网访问地址必须使用 https:// 或 http://");
+    throw new Error("Public access URL must start with https:// or http://");
   }
   return parsed.origin;
 }
@@ -60,19 +60,19 @@ function buildFrpcToml(settings, localPort, proxyName = "mcp-local-control") {
   const subdomain = String(settings.frpSubdomain || "").trim();
 
   if (!serverAddr) {
-    throw new Error("请在系统设置中填写 FRP 服务器地址");
+    throw new Error("Please enter the FRP server address in Settings");
   }
   if (!Number.isInteger(serverPort) || serverPort < 1 || serverPort > 65535) {
-    throw new Error("FRP 服务器端口必须是 1-65535 之间的整数");
+    throw new Error("FRP server port must be an integer between 1 and 65535");
   }
   if (!Number.isInteger(localPort) || localPort < 1 || localPort > 65535) {
-    throw new Error("无效的本地监听端口");
+    throw new Error("Invalid local listening port");
   }
   if (proxyType === "tcp" && (!Number.isInteger(remotePort) || remotePort < 1 || remotePort > 65535)) {
-    throw new Error("TCP 模式必须填写有效的远端端口 (1-65535)");
+    throw new Error("TCP mode requires a valid remote port (1-65535)");
   }
   if ((proxyType === "http" || proxyType === "https") && !customDomain && !subdomain) {
-    throw new Error("HTTP 模式请填写自定义域名或子域名");
+    throw new Error("HTTP mode requires a custom domain or subdomain");
   }
 
   const lines = [
@@ -399,7 +399,7 @@ async function verifyFrpcArchiveSha256(archivePath, filename, version) {
     signal: AbortSignal.timeout(20000),
   });
   if (!resp.ok) {
-    throw new Error(`获取 frpc 官方校验和失败 (HTTP ${resp.status})`);
+    throw new Error(`Failed to fetch official frpc checksums (HTTP ${resp.status})`);
   }
   const text = await resp.text();
   let expected = "";
@@ -411,11 +411,11 @@ async function verifyFrpcArchiveSha256(archivePath, filename, version) {
     }
   }
   if (!expected) {
-    throw new Error(`frp_sha256_checksums.txt 中未找到 ${filename} 的校验和`);
+    throw new Error(`Checksum for ${filename} not found in frp_sha256_checksums.txt`);
   }
   const actual = crypto.createHash("sha256").update(fs.readFileSync(archivePath)).digest("hex").toLowerCase();
   if (actual !== expected) {
-    throw new Error(`frpc 压缩包 SHA-256 校验失败 (expected ${expected.slice(0, 12)}, got ${actual.slice(0, 12)})`);
+    throw new Error(`frpc archive SHA-256 verification failed (expected ${expected.slice(0, 12)}, got ${actual.slice(0, 12)})`);
   }
 }
 
@@ -423,7 +423,7 @@ async function ensureFrpcBinary({ binDir = "", dataDir = "", onProgress } = {}) 
   const existing = resolveFrpcBinary({ binDir, dataDir });
   if (existing) return existing;
   if (!dataDir) {
-    throw new Error("未找到 frpc 可执行文件，请先安装 frpc 或配置 PATH");
+    throw new Error("frpc executable not found; install frpc or add it to PATH");
   }
 
   const asset = getFrpReleaseAssetInfo();
@@ -432,13 +432,13 @@ async function ensureFrpcBinary({ binDir = "", dataDir = "", onProgress } = {}) 
   const archivePath = path.join(dataDir, ".mcp-artifacts", "bin", asset.filename);
   fs.mkdirSync(path.dirname(destBinPath), { recursive: true });
 
-  if (onProgress) onProgress(`正在下载 frpc v${FRP_VERSION}`);
+  if (onProgress) onProgress(`Downloading frpc v${FRP_VERSION}`);
   const resp = await fetch(asset.url, {
     redirect: "follow",
     signal: AbortSignal.timeout(45000),
   });
   if (!resp.ok) {
-    throw new Error(`自动下载 frpc 失败 (HTTP ${resp.status})，可手动安装 frpc 到 PATH`);
+    throw new Error(`Auto-downloading frpc failed (HTTP ${resp.status}); install frpc to PATH manually`);
   }
   const buf = Buffer.from(await resp.arrayBuffer());
   fs.writeFileSync(archivePath, buf);
@@ -448,7 +448,7 @@ async function ensureFrpcBinary({ binDir = "", dataDir = "", onProgress } = {}) 
     await verifyFrpcArchiveSha256(archivePath, asset.filename, FRP_VERSION);
     const extracted = extractFrpcFromArchive(archivePath, destBinPath);
     if (!extracted) {
-      throw new Error("解压 frpc 压缩包失败");
+      throw new Error("Failed to extract frpc archive");
     }
     return extracted;
   } finally {

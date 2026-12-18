@@ -596,7 +596,7 @@ async function performZeroDepForceReinstall({
     return {
       ok: false,
       devRepo: true,
-      message: "当前为源码仓库开发运行模式，已阻止覆盖安装。请运行 npm ci && npm run desktop:ui，或点击打开官方下载页。",
+      message: "Running in source repository dev mode; overwrite install is blocked. Run npm ci && npm run desktop:ui, or open the official download page.",
     };
   }
 
@@ -609,7 +609,7 @@ async function performZeroDepForceReinstall({
     return {
       ok: false,
       unsupportedPlatform: true,
-      message: "当前平台请使用终端修复命令或前往官方 Releases 页面重新安装。",
+      message: "On this platform, use the terminal repair command or reinstall from the official Releases page.",
     };
   }
 
@@ -757,7 +757,7 @@ function performZeroDepLkgRollback({
 } = {}) {
   const candidate = String(lkgPath || "").trim();
   if (!candidate || !fs.existsSync(candidate)) {
-    return { ok: false, message: "未找到可用的历史正常版本备份。" };
+    return { ok: false, message: "No usable backup of a previous working version was found." };
   }
   if (platform === "win32") {
     const installDir = path.win32.dirname(execPath);
@@ -781,7 +781,7 @@ function performZeroDepLkgRollback({
     spawnDetachedPosixSh(sh, "rollback-lkg-mac");
     return { ok: true, launched: true, lkgPath: candidate };
   }
-  return { ok: false, message: "当前平台不支持自动回退。" };
+  return { ok: false, message: "Automatic rollback is not supported on this platform." };
 }
 
 function buildZeroDepRecoveryCopy(locale) {

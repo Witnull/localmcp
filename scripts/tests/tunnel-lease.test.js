@@ -952,7 +952,7 @@ test("Issue #6: cloudflare_auth verification failure, registration timeout, stal
     await rm(pidFile, { force: true });
     await assert.rejects(
       () => manager.spawnCloudflareAuthTunnel(manager.generation, 14079),
-      /注册超时/
+      /registration timed out|注册超时/i
     );
     const hungPid = Number.parseInt(await readFile(pidFile, "utf8"), 10);
     assert.ok(Number.isFinite(hungPid) && hungPid > 0);
@@ -2512,7 +2512,7 @@ test("cloudflare_auth fast reconnect skips list/create/route, invalidates delete
     process.env.__FAKE_CF_FAST_MODE = "list_fail";
     await assert.rejects(
       () => manager3.connectAndVerifyTunnel("cloudflare_auth", manager3.generation, 14305, "sec-3"),
-      (err) => /列表失败/.test(err.message) && err.cfControlPlaneError === true && err.cfRetryable === true
+      (err) => /Failed to list|列表失败/i.test(err.message) && err.cfControlPlaneError === true && err.cfRetryable === true
     );
     const cmds3 = await readCmdLog();
     assert.deepEqual(cmds3.map((c) => c.sub), ["list"], "Must NOT call tunnel create or fallback to auto on tunnel list failure");

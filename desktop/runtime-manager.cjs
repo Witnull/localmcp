@@ -351,7 +351,7 @@ function isCloudflareControlPlaneOrNonProtocolError(err, msg) {
   if (err?.cfControlPlaneError) return true;
   if (err?.cfEnteredTunnelRun === false) return true;
   if (err?.cfTunnelRegistered) return true;
-  return /429|限流|cert|凭证|绑定域名|未填写|授权登录|取消授权|already exists|no such host|tunnel list|tunnel create|tunnel route|tunnel not found|tunnel.*deleted|does not exist|unauthorized|invalid tunnel|provided tunnel token|failed to parse credentials|cloudflare api|api error|rate limit/i.test(
+  return /429|限流|cert|凭证|credentials|绑定域名|bound domain|未填写|授权登录|取消授权|already exists|no such host|tunnel list|tunnel create|tunnel route|tunnel not found|tunnel.*deleted|does not exist|unauthorized|invalid tunnel|provided tunnel token|failed to parse credentials|cloudflare api|api error|rate limit/i.test(
     String(msg || "")
   );
 }
@@ -367,7 +367,7 @@ function isCloudflareProxyFallbackEligibleError(err, msg) {
   const text = String(msg || err?.message || "");
   if (isCloudflareRateLimitError(text)) return false;
   if (
-    /绑定域名|未填写|授权登录|取消授权|缺少或无效的隧道凭证|already exists|unauthorized|invalid tunnel|provided tunnel token|failed to parse credentials|tunnel not found|tunnel.*deleted|does not exist|cert\.pem|error\s*(?:code\s*[=:]\s*)?1003\b/i.test(
+    /绑定域名|bound domain|未填写|授权登录|取消授权|缺少或无效的隧道凭证|missing or invalid tunnel credentials|already exists|unauthorized|invalid tunnel|provided tunnel token|failed to parse credentials|tunnel not found|tunnel.*deleted|does not exist|cert\.pem|error\s*(?:code\s*[=:]\s*)?1003\b/i.test(
       text
     )
   ) {
@@ -377,7 +377,7 @@ function isCloudflareProxyFallbackEligibleError(err, msg) {
     err?.cfRetryable ||
       err?.cfTimeout ||
       err?.cfQuicFailure ||
-      /超时|timeout|no such host|ENOTFOUND|EAI_AGAIN|ECONN|ETIMEDOUT|EOF|fetch failed|暂未就绪|quic|udp|dial|提前退出|退出 \(code=|列表失败|创建 Cloudflare 命名隧道失败/i.test(
+      /超时|timeout|timed out|no such host|ENOTFOUND|EAI_AGAIN|ECONN|ETIMEDOUT|EOF|fetch failed|暂未就绪|not ready yet|quic|udp|dial|提前退出|exited early|退出 \(code=|exited \(code=|列表失败|failed to list cloudflare|创建 Cloudflare 命名隧道失败|failed to create cloudflare named tunnel/i.test(
         text
       )
   );
@@ -2221,7 +2221,7 @@ class RuntimeManager extends EventEmitter {
       downloading: false,
       retrying: false,
       verifying: false,
-      error: "更新校验与预检超时，已自动重置状态",
+      error: "Update verification timed out; status reset automatically",
     };
     this.saveCachedUpdateState();
     this.emitState();
@@ -2636,7 +2636,7 @@ class RuntimeManager extends EventEmitter {
         checking: false,
         verifying: isOwnedByActiveDownload ? Boolean(this.updateInfo.verifying) : false,
         checkedAt: new Date().toISOString(),
-        error: silent ? "" : `检查失败: ${lastErr || "网络不可达"}`,
+        error: silent ? "" : `Update check failed: ${lastErr || "network unreachable"}`,
       };
       this.saveCachedUpdateState();
       this.emitState();
@@ -3467,10 +3467,10 @@ class RuntimeManager extends EventEmitter {
     this.syncSettingsFromDiskIfChanged({ emit: false });
     const policy = normalizeUpdatePolicy(this.settings.updatePolicy, this.settings.autoUpdate);
     if (policy === "disabled" && !force) {
-      return Promise.reject(new Error("当前更新策略已设为 disabled，已禁止下载更新包"));
+      return Promise.reject(new Error("Update policy is set to disabled; update download blocked"));
     }
     if (this.updateInfo.downloading || this.updateInfo.verifying) {
-      return Promise.reject(new Error("更新包正在下载或校验中，请稍候"));
+      return Promise.reject(new Error("Update package is currently downloading or verifying; please wait"));
     }
 
     this._downloadSessionSeq = (this._downloadSessionSeq || 0) + 1;
@@ -3565,7 +3565,7 @@ class RuntimeManager extends EventEmitter {
               verifyCtrl.abort(new Error("UPDATE_VERIFY_TIMEOUT"));
             } catch {}
           }
-          reject(new Error(`更新校验与预检超时 (${Math.round(this.verifyingTimeoutMs / 1000)}s)，已自动重置状态`));
+          reject(new Error(`Update verification timed out (${Math.round(this.verifyingTimeoutMs / 1000)}s); status reset`));
         }, this.verifyingTimeoutMs);
         timer.unref?.();
       });
@@ -3573,7 +3573,7 @@ class RuntimeManager extends EventEmitter {
         return await Promise.race([Promise.resolve().then(() => workFn(verifyCtrl)), timeoutPromise]);
       } catch (err) {
         if (timedOut) {
-          throw new Error(`更新校验与预检超时 (${Math.round(this.verifyingTimeoutMs / 1000)}s)，已自动重置状态`);
+          throw new Error(`Update verification timed out (${Math.round(this.verifyingTimeoutMs / 1000)}s); status reset`);
         }
         throw err;
       } finally {
@@ -3614,32 +3614,32 @@ class RuntimeManager extends EventEmitter {
       return { ok: false, cancelled: true };
     }
     if (this.updateInfo.killSwitch) {
-      throw new Error("远程更新通道已临时暂停（killSwitch）");
+      throw new Error("Remote update channel is temporarily paused (killSwitch)");
     }
     const useHotDelta = Boolean(!forceFull && this.updateInfo.updateMode === "hot" && this.updateInfo.appDeltaUrl);
     const activeUpdateMode = useHotDelta ? "hot" : "full";
     const rawUrl = String((useHotDelta ? this.updateInfo.appDeltaUrl : this.updateInfo.downloadUrl) || "").trim();
     const trustedHostRe = this.getTrustedReleaseHostRegex();
     if (!rawUrl || !this.isTrustedUpdateDownloadUrl(rawUrl)) {
-      throw new Error("未获取到直连安装包地址，请在浏览器打开下载页");
+      throw new Error("No direct installer URL found; please open the download page in your browser");
     }
     const parsed = new URL(rawUrl);
     const baseName =
       path.basename(parsed.pathname) || `LocalMCP-${this.updateInfo.latestVersion || "latest"}-win-x64-portable.zip`;
     const ext = path.extname(baseName).toLowerCase();
     if (![".exe", ".dmg", ".zip", ".msi"].includes(ext)) {
-      throw new Error("当前更新链接为网页地址，请在浏览器打开下载");
+      throw new Error("Update link is a webpage; please open it in your browser to download");
     }
     if (process.platform === "darwin") {
       if (process.arch !== "arm64") {
-        throw new Error("当前 macOS 架构不支持自动更新，请前往下载页手动获取对应版本");
+        throw new Error("Auto-update is not supported on this macOS architecture; download manually from the release page");
       }
       if (ext !== ".zip" && ext !== ".dmg") {
-        throw new Error("macOS 更新包格式不匹配，已拒绝下载");
+        throw new Error("macOS update package format mismatch; download rejected");
       }
     } else if (process.platform === "win32") {
       if (this.mode === "portable" && ext !== ".zip") {
-        throw new Error("便携版仅支持 portable ZIP 更新包，已拒绝下载安装版");
+        throw new Error("Portable build only supports portable ZIP updates; installer rejected");
       }
     }
 
@@ -3648,7 +3648,7 @@ class RuntimeManager extends EventEmitter {
     const destPath = path.resolve(resolvedDownloadsDir, baseName);
     const relDest = path.relative(resolvedDownloadsDir, destPath);
     if (!relDest || relDest.startsWith("..") || path.isAbsolute(relDest)) {
-      throw new Error("更新包目标文件名非法，已拒绝下载");
+      throw new Error("Invalid update package filename; download rejected");
     }
     const partPath = `${destPath}.part`;
     const metaPath = `${destPath}.part.meta.json`;
@@ -3738,7 +3738,7 @@ class RuntimeManager extends EventEmitter {
               if (updateSessionInfo({ verifying: false })) {
                 this.emitState();
               }
-              throw new Error("未能获取官方 SHA-256 校验摘要，已拒绝复用未校验安装包");
+              throw new Error("Could not fetch official SHA-256 digest; unverified package rejected");
             }
             if (actualSha !== expectedSha) {
               fs.rmSync(destPath, { force: true });
@@ -3921,7 +3921,7 @@ class RuntimeManager extends EventEmitter {
               return {
                 ok: false,
                 code: "CHECKSUM_UNAVAILABLE",
-                message: "未能获取官方 SHA-256 校验摘要，已拒绝应用未校验安装包",
+                message: "Could not fetch official SHA-256 digest; unverified package rejected",
                 switchSource: false,
                 fatal: true,
               };
@@ -3930,7 +3930,7 @@ class RuntimeManager extends EventEmitter {
               return {
                 ok: false,
                 code: "CHECKSUM_MISMATCH",
-                message: `安装包 SHA-256 校验失败 (expected ${expectedSha.slice(0, 12)}..., got ${actualSha.slice(0, 12)}...)`,
+                message: `Installer SHA-256 verification failed (expected ${expectedSha.slice(0, 12)}..., got ${actualSha.slice(0, 12)}...)`,
                 sha256: actualSha,
                 switchSource: true,
               };
@@ -4041,7 +4041,7 @@ class RuntimeManager extends EventEmitter {
           downloadSpeedBytesPerSec: 0,
           downloadEtaSeconds: 0,
           downloadError: serializedDownloadError,
-          error: `下载或预检失败: ${msg}`,
+          error: `Download or verification failed: ${msg}`,
         })
       ) {
         this.saveCachedUpdateState();
@@ -4833,7 +4833,7 @@ class RuntimeManager extends EventEmitter {
 
   saveSettings(partial = {}) {
     this.syncSettingsFromDiskIfChanged({ emit: false });
-    if (partial.connectionMode !== undefined && (!["local", "tunnel"].includes(partial.connectionMode) || !["stopped", "idle", "error"].includes(this.phase))) throw new Error("请先停止服务");
+    if (partial.connectionMode !== undefined && (!["local", "tunnel"].includes(partial.connectionMode) || !["stopped", "idle", "error"].includes(this.phase))) throw new Error("Please stop the service first");
     const nextPerms = partial.permissions
       ? { ...this.settings.permissions, ...partial.permissions }
       : this.settings.permissions;
@@ -4855,7 +4855,7 @@ class RuntimeManager extends EventEmitter {
     if (partial.customSecretKey !== undefined) {
       const cleaned = String(partial.customSecretKey || "").trim();
       if (cleaned.length < 8 || /\s/.test(cleaned)) {
-        throw new Error("自定义密钥需至少 8 位且不能包含空格");
+        throw new Error("Custom key must be at least 8 characters with no spaces");
       }
       nextSecret = cleaned;
     }
@@ -4864,7 +4864,7 @@ class RuntimeManager extends EventEmitter {
     }
 
     const rest = { ...partial };
-    if (partial.primarySkillDir && /[\r\n]/.test(partial.primarySkillDir)) throw Error("目录路径含换行符");
+    if (partial.primarySkillDir && /[\r\n]/.test(partial.primarySkillDir)) throw Error("Directory path contains line breaks");
     delete rest.customSecretKey;
     delete rest.randomizeSecretKey;
     delete rest.randomizeCfAuthPrefix;
@@ -4912,7 +4912,7 @@ class RuntimeManager extends EventEmitter {
         maxLength: TUNNEL_SUBDOMAIN_MAX_LENGTH,
       });
       if (rawPrefix && !cleanedPrefix) {
-        throw new Error("子域名前缀仅支持小写字母、数字和连字符（最多 32 位）");
+        throw new Error("Subdomain prefix supports only lowercase letters, numbers, and hyphens (max 32 chars)");
       }
       rest.cfAuthPrefix = cleanedPrefix;
       const zone = String(rest.cfAuthZoneName ?? this.settings.cfAuthZoneName ?? "").trim();
@@ -5322,12 +5322,12 @@ class RuntimeManager extends EventEmitter {
 
   async prepareUninstall({ purgeAllData = false, homedir = os.homedir() } = {}) {
     if (this.mode === "dev") {
-      throw new Error("当前运行在源码开发目录，不支持应用内卸载，请手动清理开发目录。");
+      throw new Error("Running from source dev directory; in-app uninstall is not supported.");
     }
     if (purgeAllData) {
       const safeData = validateSafeDataDir(this.dataDir, { homedir });
       if (!safeData.ok) {
-        throw new Error(`数据目录未通过安全校验，已拦截清除操作 (${safeData.reason})。`);
+        throw new Error(`Data directory failed safety check; cleanup blocked (${safeData.reason}).`);
       }
     }
     this.cancelCloudflareAuth();
@@ -5904,7 +5904,7 @@ class RuntimeManager extends EventEmitter {
     const gen = this.generation;
     await this.stopIdleWorkbench();
     this.phase = "connecting";
-    this.phaseDetail = "正在启动本地 MCP 服务";
+    this.phaseDetail = "Starting local MCP service";
     this.errorMessage = "";
     this.publicOrigin = "";
     this.connectedAt = null;
@@ -5974,7 +5974,7 @@ class RuntimeManager extends EventEmitter {
 
       const provider = this.settings.tunnelProvider || "auto";
       this.activeProvider = "";
-      this.phaseDetail = provider === "auto" ? "智能路由 · 正在探测最优通道" : "正在建立临时隧道";
+      this.phaseDetail = provider === "auto" ? "Smart routing · probing best tunnel" : "Establishing temporary tunnel";
       this.emitState();
 
       const origin = this.settings.connectionMode === "local"
@@ -6055,7 +6055,7 @@ class RuntimeManager extends EventEmitter {
     this.stopTunnelWatchdog();
     this.generation += 1;
     this.phase = "disconnecting";
-    this.phaseDetail = "正在关闭隧道与本地服务";
+    this.phaseDetail = "Stopping tunnel and local service";
     this.emitState();
 
     await this.cleanupChildrenOnly();
@@ -6277,7 +6277,7 @@ class RuntimeManager extends EventEmitter {
   async spawnBackend(gen, port) {
     await this._disposeIdlePeerServices();
     if (this.disposed || this.generation !== gen) {
-      throw new Error("本地 MCP 服务启动已取消");
+      throw new Error("Local MCP service startup cancelled");
     }
     if (this.publicOrigin && this.sessionSecret) {
       this.writeSessionEnvFile(port, this.sessionSecret, {
@@ -6346,7 +6346,7 @@ class RuntimeManager extends EventEmitter {
       }
       if (this.phase === "connected") {
         this.phase = "error";
-        this.errorMessage = `本地 MCP 服务意外退出 (code=${code ?? 0})`;
+        this.errorMessage = `Local MCP service exited unexpectedly (code=${code ?? 0})`;
         void this.cleanupChildrenOnly();
         this.emitState();
       }
@@ -6372,13 +6372,13 @@ class RuntimeManager extends EventEmitter {
         await Promise.race([exited, new Promise((r) => setTimeout(r, 1000))]);
       }
       if (this.disposed || this.generation !== gen) {
-        throw new Error("本地 MCP 服务启动已取消");
+        throw new Error("Local MCP service startup cancelled");
       }
       if (earlyExit) {
         await new Promise((r) => setTimeout(r, 40));
       }
       const tailLine = readLastNonEmptyLogLine(this.serverLogPath);
-      const baseMsg = earlyExit ? `本地 MCP 服务启动前已退出 (${earlyExit})` : "本地 MCP 服务启动超时";
+      const baseMsg = earlyExit ? `Local MCP service exited before ready (${earlyExit})` : "Local MCP service startup timed out";
       throw new Error(tailLine ? `${baseMsg}: ${tailLine}` : baseMsg);
     }
   }
@@ -6449,7 +6449,7 @@ class RuntimeManager extends EventEmitter {
           mcpRuntime: msg.mcpRuntime || null,
           updateInfo: upgradeInfo,
           upgradeInfo,
-          message: `已持久化桌面更新策略：policy=${upgradeInfo.policy}, notifyAgentOnUpdate=${upgradeInfo.notifyAgentOnUpdate}。`,
+          message: `Saved desktop update policy: policy=${upgradeInfo.policy}, notifyAgentOnUpdate=${upgradeInfo.notifyAgentOnUpdate}.`,
         });
         return;
       }
@@ -6489,7 +6489,7 @@ class RuntimeManager extends EventEmitter {
           mcpRuntime: msg.mcpRuntime || null,
           updateInfo: upgradeInfo,
           upgradeInfo,
-          message: `正在原地平滑重载 MCP 后端子进程（端口 ${this.sessionPort || "local"} 与外层隧道保持不断连），200ms 后完成切换。`,
+          message: `Hot-reloading MCP backend in place (port ${this.sessionPort || "local"} and tunnel stay connected); switching in 200ms.`,
         });
 
         clearTimeout(this.reloadTimer);
@@ -6527,7 +6527,7 @@ class RuntimeManager extends EventEmitter {
           updateInfo: upgradeInfo,
           upgradeInfo,
           message:
-            "当前更新策略为 disabled（已关闭自动检查、下载与提醒）。如需恢复请先切换 policy，或传入 force=true 强制执行。",
+            "Update policy is disabled (auto-check, download, and notifications are off). Change policy or pass force=true to override.",
         });
         return;
       }
@@ -6574,7 +6574,7 @@ class RuntimeManager extends EventEmitter {
           mcpRuntime: msg.mcpRuntime || null,
           updateInfo: upgradeInfo,
           upgradeInfo,
-          message: "远端更新通道当前处于安全熔断状态（killSwitch），已阻止自动更新。",
+          message: "Remote update channel is paused (killSwitch); auto-update blocked.",
         });
         return;
       }
@@ -6593,7 +6593,7 @@ class RuntimeManager extends EventEmitter {
             updateInfo: upgradeInfo,
             upgradeInfo,
             message:
-              "检测到磁盘 src/ 存在未重载的本地代码改动（reloadRequired=true）。为防止覆盖本地定制代码，已拦截覆盖升级；如需重载本地代码请调用 action='reload'，确需强制覆盖远端版本请传入 force=true。",
+              "Unreloaded local changes detected in src/ (reloadRequired=true). Upgrade blocked to protect local edits; call action='reload' or pass force=true.",
           });
           return;
         }
@@ -6610,7 +6610,7 @@ class RuntimeManager extends EventEmitter {
             updateInfo: upgradeInfo,
             upgradeInfo,
             message:
-              "当前已禁用自动更新（autoUpdate=false）。为防止意外覆盖本地配置或改动，未直接执行升级；如确认要应用远端更新，请传入 force=true 调用 action='apply'。",
+              "Auto-update is disabled (autoUpdate=false). Pass force=true with action='apply' to force an update.",
           });
           return;
         }
@@ -6627,7 +6627,7 @@ class RuntimeManager extends EventEmitter {
             mcpRuntime: msg.mcpRuntime || null,
             updateInfo: upgradeInfo,
             upgradeInfo,
-            message: `版本 v${info.latestVersion} 近期升级多次失败已触发退避熔断（${circuit.reason}）；如确需重试请传入 force=true。`,
+            message: `Version v${info.latestVersion} failed multiple times and triggered backoff (${circuit.reason}); pass force=true to retry.`,
           });
           return;
         }
@@ -6662,7 +6662,7 @@ class RuntimeManager extends EventEmitter {
           mcpRuntime: msg.mcpRuntime || null,
           updateInfo: latestUpgrade,
           upgradeInfo: latestUpgrade,
-          message: "更新包下载已取消，已保留断点文件供下次续传。",
+          message: "Update download cancelled; partial file kept for resume.",
         });
         return;
       }
@@ -6693,7 +6693,7 @@ class RuntimeManager extends EventEmitter {
           mcpRuntime: msg.mcpRuntime || null,
           updateInfo: freshUpgrade,
           upgradeInfo: freshUpgrade,
-          message: `v${targetVersion} 已校验就绪（state=ready_to_restart），但检测到 ${freshUpgrade.activeTaskCount} 个运行中的代理/后台任务，已延后重启以避免中断任务；可等待空闲自动生效或传入 force=true 确认重启。`,
+          message: `v${targetVersion} is verified and ready, but ${freshUpgrade.activeTaskCount} active tasks are running. Restart deferred; pass force=true to restart now.`,
         });
         return;
       }
@@ -6714,7 +6714,7 @@ class RuntimeManager extends EventEmitter {
           mcpRuntime: msg.mcpRuntime || null,
           updateInfo: freshUpgrade,
           upgradeInfo: freshUpgrade,
-          message: `已校验 v${targetVersion} 全量安装包（SHA-256 验证通过），将在 350ms 后启动静默替换并自动恢复连接。`,
+          message: `Verified v${targetVersion} package (SHA-256 OK); starting silent update in 350ms.`,
         });
 
         clearTimeout(this.hotSwapTimer);
@@ -6742,7 +6742,7 @@ class RuntimeManager extends EventEmitter {
         mcpRuntime: msg.mcpRuntime || null,
         updateInfo: freshUpgrade,
         upgradeInfo: freshUpgrade,
-        message: `已下载并校验 v${targetVersion} 全量安装包（${prep.installerPath}）。`,
+        message: `Downloaded and verified v${targetVersion} package (${prep.installerPath}).`,
       });
     } catch (err) {
       reply(false, err instanceof Error ? err.message : String(err));
@@ -7017,7 +7017,7 @@ class RuntimeManager extends EventEmitter {
           void finishSuccess();
         } else {
           this.emitState();
-          reject(new Error(errText.trim().slice(-140) || "Cloudflare 浏览器授权未完成"));
+          reject(new Error(errText.trim().slice(-140) || "Cloudflare browser authorization did not complete"));
         }
       });
     });
@@ -7028,7 +7028,7 @@ class RuntimeManager extends EventEmitter {
     const host = String(serverAddr ?? this.settings.frpServerAddr ?? "").trim();
     const port = Number(serverPort ?? this.settings.frpServerPort) || 7000;
     if (!host) {
-      throw new Error("请先填写 FRP 服务器地址");
+      throw new Error("Please enter the FRP server address first");
     }
     const start = Date.now();
     return await new Promise((resolve) => {
@@ -7042,8 +7042,8 @@ class RuntimeManager extends EventEmitter {
       };
       sock.setTimeout(5000);
       sock.once("connect", () => finish({ ok: true, latencyMs: Date.now() - start, host, port }));
-      sock.once("timeout", () => finish({ ok: false, error: `连接超时 (${host}:${port})` }));
-      sock.once("error", (err) => finish({ ok: false, error: err?.message || `无法连接到 ${host}:${port}` }));
+      sock.once("timeout", () => finish({ ok: false, error: `Connection timed out (${host}:${port})` }));
+      sock.once("error", (err) => finish({ ok: false, error: err?.message || `Unable to connect to ${host}:${port}` }));
     });
   }
 
@@ -7051,7 +7051,7 @@ class RuntimeManager extends EventEmitter {
     const content = fs.readFileSync(filePath, "utf8");
     const parsed = parseSimpleFrpToml(content);
     if (!parsed.serverAddr) {
-      return { found: false, error: "文件中未识别到 serverAddr / server_addr" };
+      return { found: false, error: "serverAddr / server_addr not found in file" };
     }
     return { found: true, ...parsed, sourceName: path.basename(filePath) };
   }
@@ -7097,8 +7097,8 @@ class RuntimeManager extends EventEmitter {
     const holderInstanceId = String(conflictErr?.conflict?.ownerInstanceId || "");
     const copy = this.getLocalizedCopy?.() || this._uiCopyMod?.getUiCopy?.(this.settings?.language || "auto");
     const tpl = copy?.desktop?.tunnelConflictNotice || {
-      bodyQuick: "固定隧道 {target} 正被本机另一实例占用（PID {pid}），已保留原连接并将当前实例切换为独立临时隧道。",
-      bodyLocal: "固定隧道 {target} 正被本机另一实例占用（PID {pid}），已保留原连接并将当前实例安全降级为仅本机模式。",
+      bodyQuick: "Fixed tunnel {target} is in use by another instance (PID {pid}); kept original connection and switched this instance to a temporary tunnel.",
+      bodyLocal: "Fixed tunnel {target} is in use by another instance (PID {pid}); kept original connection and switched this instance to local-only mode.",
     };
     const rawBody = downgradedTo === "local" ? tpl.bodyLocal : tpl.bodyQuick;
     const message = String(rawBody || "")
@@ -7452,7 +7452,7 @@ class RuntimeManager extends EventEmitter {
     return this.writeTunnelRuntimeState(next);
   }
 
-  async _connectSingleTunnelProvider(candidate, gen, port, secret, verifyDetail = "正在验证公网端到端握手", providerOptions = {}) {
+  async _connectSingleTunnelProvider(candidate, gen, port, secret, verifyDetail = "Verifying public end-to-end handshake", providerOptions = {}) {
     const isCf = candidate === "cloudflare_auth" || candidate === "cloudflare_quick" || candidate === "cloudflare";
     const autoProbeMs = Math.max(
       100,
@@ -7604,7 +7604,7 @@ class RuntimeManager extends EventEmitter {
           this.generation === gen &&
           !err?.cfTunnelRegistered &&
           !isNonProtocolError &&
-          (Boolean(err?.cfQuicFailure) || Boolean(err?.cfTimeout) || /注册超时|暂未就绪|quic|timeout|udp/i.test(msg));
+          (Boolean(err?.cfQuicFailure) || Boolean(err?.cfTimeout) || /注册超时|timed out|暂未就绪|not ready yet|quic|timeout|udp/i.test(msg));
         if (!shouldFallbackHttp2) {
           throw err;
         }
@@ -7719,7 +7719,7 @@ class RuntimeManager extends EventEmitter {
         const cfBin = this.resolveCloudflaredBinary?.() || "";
         const hasCfBin = Boolean(cfBin && (path.isAbsolute(cfBin) ? fs.existsSync(cfBin) : true));
         if (hasCfBin) {
-          this.phaseDetail = "固定隧道已被占用 · 正在切换为独立临时隧道";
+          this.phaseDetail = "Fixed tunnel in use · switching to temporary tunnel";
           this.emitState();
           try {
             const origin = await this._connectSingleTunnelProvider(
@@ -7727,7 +7727,7 @@ class RuntimeManager extends EventEmitter {
               gen,
               port,
               secret,
-              "正在验证独立临时隧道握手",
+              "Verifying temporary tunnel handshake",
               { fastAutoProbe: true }
             );
             this.activeProvider = "cloudflare_quick";
@@ -7752,7 +7752,7 @@ class RuntimeManager extends EventEmitter {
     if (provider !== "auto") {
       this.activeProvider = provider;
       try {
-        return await this._connectSingleTunnelProvider(provider, gen, port, secret, "正在验证公网端到端握手");
+        return await this._connectSingleTunnelProvider(provider, gen, port, secret, "Verifying public end-to-end handshake");
       } catch (err) {
         if (err?.isTunnelLeaseConflict && this.generation === gen) {
           return await handleConflictFallback(err);
@@ -7771,7 +7771,7 @@ class RuntimeManager extends EventEmitter {
         return "";
       }
       const label = this.getProviderLabel(candidate);
-      this.phaseDetail = `智能路由 · 尝试 ${label} (${idx + 1}/${candidates.length})`;
+      this.phaseDetail = `Smart routing · trying ${label} (${idx + 1}/${candidates.length})`;
       this.emitState();
       try {
         const origin = await this._connectSingleTunnelProvider(
@@ -7779,7 +7779,7 @@ class RuntimeManager extends EventEmitter {
           gen,
           port,
           secret,
-          `智能路由 · 验证 ${label}`,
+          `Smart routing · verifying ${label}`,
           candidate === "tailscale_funnel" ? { interactiveGuide: false, warmupTimeoutMs: 25000 } : {}
         );
         if (this.generation !== gen) {
@@ -7811,7 +7811,7 @@ class RuntimeManager extends EventEmitter {
       this.emit("tunnel-conflict-downgrade", notice);
       return `http://127.0.0.1:${port}`;
     }
-    throw new Error(`智能路由全部通道不可用: ${lastError || "请检查网络"}`);
+    throw new Error(`All smart-routing tunnels unavailable: ${lastError || "check network"}`);
   }
 
   async spawnTunnelByProvider(provider, gen, port, options = {}) {
@@ -7834,13 +7834,13 @@ class RuntimeManager extends EventEmitter {
     if (provider === "cloudflare" || provider === "cloudflare_quick") {
       return await this.spawnQuickTunnelAndWaitOrigin(gen, port, options);
     }
-    throw new Error(`暂未启用隧道提供方: ${provider}`);
+    throw new Error(`Tunnel provider not enabled: ${provider}`);
   }
 
   async spawnFrpCustomTunnel(gen, port) {
     const publicOrigin = normalizePublicOrigin(this.settings.frpPublicUrl);
     if (!publicOrigin) {
-      throw new Error("请在系统设置中填写 FRP 对应的公网 HTTPS 地址");
+      throw new Error("Please enter the public HTTPS URL for FRP in Settings");
     }
 
     const proxyName = `mcp-local-control-${crypto.randomBytes(2).toString("hex")}`;
@@ -7867,7 +7867,7 @@ class RuntimeManager extends EventEmitter {
     });
     if (this.generation !== gen) return "";
 
-    this.phaseDetail = "正在启动自定义 FRP 隧道";
+    this.phaseDetail = "Starting custom FRP tunnel";
     this.emitState();
 
     const cfgPath = path.join(this.artifactDir, "frpc-session.toml");
@@ -7882,7 +7882,7 @@ class RuntimeManager extends EventEmitter {
         if (!settled) {
           settled = true;
           void this._terminateChildInstance(child);
-          reject(new Error("自定义 FRP 隧道连接超时，请检查服务器地址、端口与 Token"));
+          reject(new Error("Custom FRP tunnel timed out; check server address, port, and token"));
         }
       }, 25000);
 
@@ -7912,7 +7912,7 @@ class RuntimeManager extends EventEmitter {
         if (!settled) {
           settled = true;
           clearTimeout(timer);
-          reject(new Error(`启动 frpc 失败: ${err.message}`));
+          reject(new Error(`Failed to start frpc: ${err.message}`));
         }
       });
 
@@ -7926,19 +7926,19 @@ class RuntimeManager extends EventEmitter {
         if (!settled) {
           settled = true;
           clearTimeout(timer);
-          let reason = `FRP 隧道退出 (code=${code ?? 1})`;
+          let reason = `FRP tunnel exited (code=${code ?? 1})`;
           if (/token.*doesn't match|authorization failed/i.test(lastErrLine)) {
-            reason = "FRP Token 校验失败，请检查鉴权密钥";
+            reason = "FRP token verification failed; check auth token";
           } else if (/already used/i.test(lastErrLine)) {
-            reason = "FRP 远端端口或域名已被占用，请更换后重试";
+            reason = "FRP remote port or domain is already in use";
           } else if (/login to server failed/i.test(lastErrLine)) {
-            reason = "无法连接 FRP 服务端，请检查地址与端口";
+            reason = "Cannot connect to FRP server; check address and port";
           } else if (lastErrLine) {
-            reason = `FRP 连接失败: ${lastErrLine.slice(0, 80)}`;
+            reason = `FRP connection failed: ${lastErrLine.slice(0, 80)}`;
           }
           reject(new Error(reason));
         } else if (wasCurrent && this.phase === "connected") {
-          this.scheduleTunnelReconnect(gen, "frp_custom", "自定义 FRP 隧道已断开");
+          this.scheduleTunnelReconnect(gen, "frp_custom", "Custom FRP tunnel disconnected");
         }
       });
     });
@@ -7980,7 +7980,7 @@ class RuntimeManager extends EventEmitter {
         errorCode: "",
         errorMessage: "",
       };
-      this.phaseDetail = "正在自动签发 HTTPS 证书，首次约 15–30 秒…";
+      this.phaseDetail = "Provisioning HTTPS certificate (~15-30s on first run)...";
     }
     this._wakeTailscaleRecheckWaiters();
     this.emitState();
@@ -7998,7 +7998,7 @@ class RuntimeManager extends EventEmitter {
         downloadedBytes: 0,
         totalBytes: 0,
         stage: "downloading",
-        message: "正在准备下载 Tailscale Funnel 扩展包",
+        message: "Preparing to download Tailscale Funnel package",
         error: "",
       };
       this.emitState();
@@ -8031,7 +8031,7 @@ class RuntimeManager extends EventEmitter {
           downloadedBytes: this.tailscaleDownloadState.downloadedBytes,
           totalBytes: this.tailscaleDownloadState.totalBytes,
           stage: "ready",
-          message: "Tailscale Funnel 扩展包已就绪",
+          message: "Tailscale Funnel package ready",
           error: "",
         };
         this.saveSettings({ tailscaleEnabled: true });
@@ -8308,7 +8308,7 @@ class RuntimeManager extends EventEmitter {
 
     while (this.generation === gen && !this.disposed) {
       if (isChildDead()) {
-        throw new Error("Tailscale Funnel 进程在公网域名预热期间退出");
+        throw new Error("Tailscale Funnel process exited during domain warmup");
       }
 
       attempt += 1;
@@ -8350,7 +8350,7 @@ class RuntimeManager extends EventEmitter {
 
       if (Date.now() >= windowDeadline) {
         if (!interactiveGuide) {
-          throw new Error(`Tailscale Funnel 公网域名或 HTTPS 证书尚未就绪 (${lastDetail || nextStep})`);
+          throw new Error(`Tailscale Funnel domain or HTTPS cert not ready (${lastDetail || nextStep})`);
         }
         this.tailscaleState = {
           ...this.tailscaleState,
@@ -8363,7 +8363,7 @@ class RuntimeManager extends EventEmitter {
           guidanceActive: true,
           coldStartNote: true,
         };
-        this.phaseDetail = "域名/证书仍在生效中";
+        this.phaseDetail = "Domain/certificate still activating";
         this.emitState();
         await waitManualRecheck();
         if (this.generation !== gen || this.disposed) return false;
@@ -8384,8 +8384,8 @@ class RuntimeManager extends EventEmitter {
       };
       this.phaseDetail =
         nextStep === "dns_provisioning"
-          ? "正在签发公网域名…"
-          : "正在自动签发 HTTPS 证书，首次约 15–30 秒…";
+          ? "Provisioning public domain..."
+          : "Provisioning HTTPS certificate (~15-30s on first run)...";
       this.emitState();
 
       await waitNextPollOrRecheck(pollMs);
@@ -8407,9 +8407,9 @@ class RuntimeManager extends EventEmitter {
     });
     if (!tsBin) {
       if (!interactiveGuide) {
-        throw new Error("未安装 Tailscale Funnel 扩展包");
+        throw new Error("Tailscale Funnel package not installed");
       }
-      this.phaseDetail = "正在下载 Tailscale Funnel 扩展包";
+      this.phaseDetail = "Downloading Tailscale Funnel package";
       this.emitState();
       const installed = await this.installTailscaleFunnelExtension();
       tsBin = installed.path;
@@ -8432,7 +8432,7 @@ class RuntimeManager extends EventEmitter {
       guidanceActive: false,
       coldStartNote: false,
     };
-    this.phaseDetail = "正在连接 Tailscale 网络";
+    this.phaseDetail = "Connecting to Tailscale network";
     this.emitState();
 
     const systemProxy = await detectSystemProxy({ env: process.env }).catch(() => null);
@@ -8443,7 +8443,7 @@ class RuntimeManager extends EventEmitter {
         if (!settled) {
           settled = true;
           void this._terminateChildInstance(child);
-          reject(new Error("Tailscale Funnel 启动超时，请检查网络连接"));
+          reject(new Error("Tailscale Funnel startup timed out; check network"));
         }
       }, this.tsfunnelStartupTimeoutMs);
 
@@ -8498,7 +8498,7 @@ class RuntimeManager extends EventEmitter {
             if (!settled) {
               settled = true;
               void this._terminateChildInstance(child);
-              reject(new Error("Tailscale 尚未完成登录授权"));
+              reject(new Error("Tailscale login authorization incomplete"));
             }
             return;
           }
@@ -8510,7 +8510,7 @@ class RuntimeManager extends EventEmitter {
             errorMessage: "",
             guidanceActive: true,
           };
-          this.phaseDetail = "请在浏览器登录 Tailscale 账号";
+          this.phaseDetail = "Please sign in to Tailscale in your browser";
           this.emitState();
           return;
         }
@@ -8527,7 +8527,7 @@ class RuntimeManager extends EventEmitter {
           if (fqdn && fqdn !== this.settings.tailscaleLastFqdn) {
             this.saveSettings({ tailscaleLastFqdn: fqdn, tailscaleEnabled: true });
           }
-          this.phaseDetail = "正在检测 Tailscale HTTPS 与 Funnel 状态";
+          this.phaseDetail = "Checking Tailscale HTTPS and Funnel status";
           this.emitState();
           return;
         }
@@ -8542,7 +8542,7 @@ class RuntimeManager extends EventEmitter {
               if (!settled) {
                 settled = true;
                 void this._terminateChildInstance(child);
-                reject(new Error(msg || `Tailscale Funnel 未就绪 (${code})`));
+                reject(new Error(msg || `Tailscale Funnel not ready (${code})`));
               }
               return;
             }
@@ -8559,8 +8559,8 @@ class RuntimeManager extends EventEmitter {
             };
             this.phaseDetail =
               code === "https_disabled"
-                ? "请在 Tailscale 控制台开启 MagicDNS 与 HTTPS"
-                : "请在 Tailscale 控制台开启 Funnel 权限";
+                ? "Enable MagicDNS and HTTPS in the Tailscale console"
+                : "Enable Funnel permissions in the Tailscale console";
             this.emitState();
             return;
           }
@@ -8568,7 +8568,7 @@ class RuntimeManager extends EventEmitter {
             settled = true;
             clearStartupTimer();
             void this._terminateChildInstance(child);
-            reject(new Error(msg || "Tailscale Funnel 启动失败"));
+            reject(new Error(msg || "Tailscale Funnel failed to start"));
           }
           return;
         }
@@ -8627,7 +8627,7 @@ class RuntimeManager extends EventEmitter {
         if (!settled) {
           settled = true;
           clearStartupTimer();
-          reject(new Error(`启动 localmcp-tsfunnel 失败: ${err.message}`));
+          reject(new Error(`Failed to start localmcp-tsfunnel: ${err.message}`));
         }
       });
 
@@ -8645,12 +8645,12 @@ class RuntimeManager extends EventEmitter {
           reject(
             new Error(
               lastErrMsg
-                ? `Tailscale Funnel 退出: ${lastErrMsg.slice(0, 120)}`
-                : `Tailscale Funnel 意外退出 (code=${code ?? 1})`
+                ? `Tailscale Funnel exited: ${lastErrMsg.slice(0, 120)}`
+                : `Tailscale Funnel exited unexpectedly (code=${code ?? 1})`
             )
           );
         } else if (wasCurrent && this.phase === "connected") {
-          this.scheduleTunnelReconnect(gen, "tailscale_funnel", "Tailscale Funnel 隧道已断开");
+          this.scheduleTunnelReconnect(gen, "tailscale_funnel", "Tailscale Funnel tunnel disconnected");
         }
       });
     });
@@ -8693,7 +8693,7 @@ class RuntimeManager extends EventEmitter {
       this.reconnectWaitSec = 0;
       this.phase = "error";
       this.phaseDetail = "";
-      const exhaustedTpl = connectCopy?.reconnectExhausted || "自动重连失败 ({max}/{max})";
+      const exhaustedTpl = connectCopy?.reconnectExhausted || "Auto-reconnect failed ({max}/{max})";
       this.errorMessage = `${reason}（${exhaustedTpl.replace(/\{max\}/g, String(delays.length))}）`;
       void this.cleanupChildrenOnly();
       if (!this.disposed && this.settings.connectionMode !== "local") {
@@ -8711,7 +8711,7 @@ class RuntimeManager extends EventEmitter {
     const waitSec = Math.max(1, Math.round(waitMs / 1000));
     this.reconnectWaitSec = waitSec;
     this.phase = "connecting";
-    const reconnectTpl = connectCopy?.reconnecting || "重连 {attempt}/{max} · {sec}s";
+    const reconnectTpl = connectCopy?.reconnecting || "Reconnecting {attempt}/{max} · {sec}s";
     this.phaseDetail = reconnectTpl
       .replace("{attempt}", String(attempt))
       .replace("{max}", String(delays.length))
@@ -8844,7 +8844,7 @@ class RuntimeManager extends EventEmitter {
         if (!settled) {
           settled = true;
           void this._terminateChildInstance(child);
-          reject(new Error("Tunnl.gg 隧道建立超时，请检查网络"));
+          reject(new Error("Tunnl.gg tunnel timed out; check network"));
         }
       }, 30000);
 
@@ -8892,7 +8892,7 @@ class RuntimeManager extends EventEmitter {
         if (!settled) {
           settled = true;
           clearTimeout(timer);
-          reject(new Error(`启动 ssh 失败: ${err.message}`));
+          reject(new Error(`Failed to start ssh: ${err.message}`));
         }
       });
 
@@ -8906,9 +8906,9 @@ class RuntimeManager extends EventEmitter {
         if (!settled) {
           settled = true;
           clearTimeout(timer);
-          reject(new Error(`Tunnl.gg 通道退出 (code=${code ?? 1})`));
+          reject(new Error(`Tunnl.gg tunnel exited (code=${code ?? 1})`));
         } else if (wasCurrent && this.phase === "connected") {
-          this.scheduleTunnelReconnect(gen, "tunnl_gg", "Tunnl.gg 通道已断开");
+          this.scheduleTunnelReconnect(gen, "tunnl_gg", "Tunnl.gg tunnel disconnected");
         }
       });
     });
@@ -8924,7 +8924,7 @@ class RuntimeManager extends EventEmitter {
     const useControlPlaneProxy = Boolean(systemProxy);
     const protocol = useEdgeRelay || options.protocol === "http2" ? "http2" : CLOUDFLARE_TUNNEL_PROTOCOL;
     const markControlPlaneError = (err) => {
-      const wrapped = err instanceof Error ? err : new Error(String(err || "Cloudflare 控制面准备失败"));
+      const wrapped = err instanceof Error ? err : new Error(String(err || "Cloudflare control-plane setup failed"));
       wrapped.cfControlPlaneError = true;
       wrapped.cfEnteredTunnelRun = false;
       wrapped.cfUsedControlPlaneProxy = useControlPlaneProxy;
@@ -8939,7 +8939,7 @@ class RuntimeManager extends EventEmitter {
     }, port);
 
     if (!this.hasCloudflareCert()) {
-      this.phaseDetail = "请在浏览器中点击授权 (仅此一次)";
+      this.phaseDetail = "Click Authorize in your browser (one-time)";
       this.emitState();
       try {
         await this.authorizeCloudflareLogin();
@@ -8949,7 +8949,7 @@ class RuntimeManager extends EventEmitter {
       if (this.generation !== gen) return "";
     }
     if (!hostname) {
-      throw markControlPlaneError(new Error("请在设置中填写一次绑定域名"));
+      throw markControlPlaneError(new Error("Please enter your bound domain in Settings"));
     }
 
     const cfBin = this.resolveCloudflaredBinary();
@@ -8975,7 +8975,7 @@ class RuntimeManager extends EventEmitter {
     }
 
     if (!usedFastCache) {
-      this.phaseDetail = "正在准备 Cloudflare 命名隧道";
+      this.phaseDetail = "Preparing Cloudflare named tunnel";
       this.emitState();
 
       let activeTunnels = [];
@@ -8995,7 +8995,7 @@ class RuntimeManager extends EventEmitter {
           parsed = arrIdx >= 0 ? JSON.parse(rawOut.slice(arrIdx)) : null;
         }
         if (!Array.isArray(parsed)) {
-          throw new Error("Cloudflare tunnel list 返回格式无效");
+          throw new Error("Invalid Cloudflare tunnel list response");
         }
         activeTunnels = parsed.filter(isActiveTunnel);
       } catch (err) {
@@ -9014,9 +9014,9 @@ class RuntimeManager extends EventEmitter {
             `Cloudflare tunnel list failed (${listFailedErr.message}); reusing local cached tunnel ${tunnelName} (${tunnelId}) without calling tunnel create`
           );
         } else {
-          const detail = String(listFailedErr.stderr || listFailedErr.message || "网络超时").trim().slice(0, 120);
+          const detail = String(listFailedErr.stderr || listFailedErr.message || "network timeout").trim().slice(0, 120);
           const netErr = markControlPlaneError(
-            new Error(`查询 Cloudflare 命名隧道列表失败，请检查网络后重试: ${detail}`)
+            new Error(`Failed to list Cloudflare named tunnels; check network and retry: ${detail}`)
           );
           netErr.cfRetryable = true;
           netErr.cause = listFailedErr;
@@ -9068,7 +9068,7 @@ class RuntimeManager extends EventEmitter {
               windowsHide: true,
             });
             const m = `${stdout}\n${stderr}`.match(/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i);
-            if (!m) throw new Error("创建 Cloudflare 命名隧道失败");
+            if (!m) throw new Error("Failed to create Cloudflare named tunnel");
             tunnelId = m[1];
             if (tunnelName !== this.settings.cfAuthTunnelName) {
               this.saveSettings({ cfAuthTunnelName: tunnelName });
@@ -9079,7 +9079,7 @@ class RuntimeManager extends EventEmitter {
         }
       }
 
-      this.phaseDetail = "正在绑定 DNS 域名";
+      this.phaseDetail = "Binding DNS hostname";
       this.emitState();
 
       try {
@@ -9093,12 +9093,12 @@ class RuntimeManager extends EventEmitter {
       }
     }
 
-    this.phaseDetail = "正在启动 Cloudflare 授权隧道";
+    this.phaseDetail = "Starting Cloudflare named tunnel";
     this.emitState();
 
     credFile = credFile || path.join(cfDir, `${tunnelId}.json`);
     if (!this.isValidCloudflareCredentialsFile(credFile, tunnelId)) {
-      throw markControlPlaneError(new Error(`缺少或无效的隧道凭证文件: ${path.basename(credFile)}`));
+      throw markControlPlaneError(new Error(`Missing or invalid tunnel credentials file: ${path.basename(credFile)}`));
     }
     cfLease = this.acquireFixedTunnelLease("cloudflare_auth", {
       hostname,
@@ -9171,7 +9171,7 @@ class RuntimeManager extends EventEmitter {
           if (!settled) {
             settled = true;
             void this._terminateChildInstance(child);
-            const timeoutErr = new Error("Cloudflare 授权隧道注册超时");
+            const timeoutErr = new Error("Cloudflare named tunnel registration timed out");
             timeoutErr.cfTimeout = true;
             timeoutErr.cfEnteredTunnelRun = true;
             timeoutErr.cfQuicFailure = Boolean(child?._cfQuicFailure);
@@ -9227,7 +9227,7 @@ class RuntimeManager extends EventEmitter {
             settled = true;
             clearTimeout(timer);
             void this._terminateChildInstance(child);
-            const staleErr = new Error(`Cloudflare 缓存隧道或凭证已失效: ${line.trim().slice(0, 100)}`);
+            const staleErr = new Error(`Cached Cloudflare tunnel or credentials expired: ${line.trim().slice(0, 100)}`);
             staleErr.cfEnteredTunnelRun = true;
             staleErr.cfTunnelRegistered = false;
             staleErr.cfQuicFailure = false;
@@ -9259,7 +9259,7 @@ class RuntimeManager extends EventEmitter {
           if (!settled) {
             settled = true;
             clearTimeout(timer);
-            const spawnErr = new Error(`启动 cloudflared 失败: ${err.message}`);
+            const spawnErr = new Error(`Failed to start cloudflared: ${err.message}`);
             spawnErr.cfEnteredTunnelRun = true;
             spawnErr.cfLastErrLine = lastErrLine;
             reject(spawnErr);
@@ -9277,14 +9277,14 @@ class RuntimeManager extends EventEmitter {
             settled = true;
             clearTimeout(timer);
             const detail = lastErrLine ? `: ${lastErrLine.slice(0, 90)}` : "";
-            const exitErr = new Error(`Cloudflare 授权隧道退出 (code=${code ?? 1})${detail}`);
+            const exitErr = new Error(`Cloudflare named tunnel exited (code=${code ?? 1})${detail}`);
             exitErr.cfEnteredTunnelRun = true;
             exitErr.cfQuicFailure = Boolean(child?._cfQuicFailure);
             exitErr.cfTunnelRegistered = Boolean(child?._tunnelRegistered);
             exitErr.cfLastErrLine = lastErrLine;
             reject(exitErr);
           } else if (wasCurrent && this.phase === "connected") {
-            this.scheduleTunnelReconnect(gen, "cloudflare_auth", "Cloudflare 授权隧道已断开");
+            this.scheduleTunnelReconnect(gen, "cloudflare_auth", "Cloudflare named tunnel disconnected");
           }
         });
       });
@@ -9326,7 +9326,7 @@ class RuntimeManager extends EventEmitter {
         if (!settled) {
           settled = true;
           void this._terminateChildInstance(child);
-          reject(new Error("localhost.run 连接超时, 请检查 2222 端口或网络"));
+          reject(new Error("localhost.run connection timed out; check port 2222 or network"));
         }
       }, 25000);
 
@@ -9373,7 +9373,7 @@ class RuntimeManager extends EventEmitter {
         if (!settled) {
           settled = true;
           clearTimeout(timer);
-          reject(new Error(`启动 ssh 失败: ${err.message}`));
+          reject(new Error(`Failed to start ssh: ${err.message}`));
         }
       });
 
@@ -9387,9 +9387,9 @@ class RuntimeManager extends EventEmitter {
         if (!settled) {
           settled = true;
           clearTimeout(timer);
-          reject(new Error(`localhost.run 通道退出 (code=${code ?? 1})`));
+          reject(new Error(`localhost.run tunnel exited (code=${code ?? 1})`));
         } else if (wasCurrent && this.phase === "connected") {
-          this.scheduleTunnelReconnect(gen, "localhost_run", "localhost.run 临时隧道已断开");
+          this.scheduleTunnelReconnect(gen, "localhost_run", "localhost.run tunnel disconnected");
         }
       });
     });
@@ -9407,7 +9407,7 @@ class RuntimeManager extends EventEmitter {
     try {
       metricsPort = await this.pickFreeMetricsPort();
     } catch (err) {
-      const wrapped = err instanceof Error ? err : new Error(String(err || "获取本地端口失败"));
+      const wrapped = err instanceof Error ? err : new Error(String(err || "Failed to allocate local port"));
       wrapped.cfControlPlaneError = true;
       wrapped.cfEnteredTunnelRun = false;
       throw wrapped;
@@ -9454,7 +9454,7 @@ class RuntimeManager extends EventEmitter {
         if (!settled) {
           settled = true;
           void this._terminateChildInstance(child);
-          const timeoutErr = new Error("申请 Cloudflare 临时隧道超时, 请检查网络或 DNS");
+          const timeoutErr = new Error("Cloudflare quick tunnel request timed out; check network or DNS");
           timeoutErr.cfTimeout = true;
           timeoutErr.cfQuicFailure = Boolean(child?._cfQuicFailure);
           timeoutErr.cfTunnelRegistered = Boolean(child?._tunnelRegistered);
@@ -9523,7 +9523,7 @@ class RuntimeManager extends EventEmitter {
         if (!settled) {
           settled = true;
           clearTimeout(timer);
-          reject(new Error(`启动 cloudflared 失败: ${err.message}`));
+          reject(new Error(`Failed to start cloudflared: ${err.message}`));
         }
       });
 
@@ -9537,9 +9537,9 @@ class RuntimeManager extends EventEmitter {
         if (!settled) {
           settled = true;
           clearTimeout(timer);
-          let reason = `cloudflared 提前退出 (code=${code ?? 1})`;
+          let reason = `cloudflared exited early (code=${code ?? 1})`;
           if (/429/.test(lastErrLine)) {
-            reason = "CF 临时隧道限流 (429), 请稍后重试或切换出口 IP";
+            reason = "Cloudflare quick tunnel rate limited (429); retry later or switch IP";
           } else if (lastErrLine) {
             reason = lastErrLine.slice(0, 72);
           }
@@ -9548,7 +9548,7 @@ class RuntimeManager extends EventEmitter {
           exitErr.cfTunnelRegistered = Boolean(child?._tunnelRegistered);
           reject(exitErr);
         } else if (wasCurrent && this.phase === "connected") {
-          this.scheduleTunnelReconnect(gen, "cloudflare_quick", "Cloudflare 临时隧道已断开");
+          this.scheduleTunnelReconnect(gen, "cloudflare_quick", "Cloudflare quick tunnel disconnected");
         }
       });
     });
@@ -9996,7 +9996,7 @@ class RuntimeManager extends EventEmitter {
         if (this.disposed || this.generation !== gen || this.phase === "idle" || this.phase === "disconnecting") {
           return { checked: true, ok: false, strike: nextStrike, maxStrikes, aborted: true, reason };
         }
-        const reconnectLabel = `${this.getProviderLabel(policy.provider)}运行期探活失败 (${reason})`;
+        const reconnectLabel = `${this.getProviderLabel(policy.provider)} health check failed (${reason})`;
         this.scheduleTunnelReconnect(gen, policy.provider, reconnectLabel);
         return {
           checked: true,
@@ -10089,7 +10089,7 @@ class RuntimeManager extends EventEmitter {
       this.reconnectTimer = null;
       const provider = this.activeProvider || this.settings.tunnelProvider || "cloudflare_quick";
       this.writeAppLog("info", "[Watchdog] System power_resume cleared pending backoff timer; retrying reconnect immediately");
-      this.scheduleTunnelReconnect(this.generation, provider, "系统休眠唤醒恢复重连");
+      this.scheduleTunnelReconnect(this.generation, provider, "Reconnecting after system sleep/wake");
       return { handled: true, phase: this.phase, resetBackoff: true };
     }
     return { handled: false, phase: this.phase };
@@ -10175,7 +10175,7 @@ class RuntimeManager extends EventEmitter {
         await client.connect(transport);
         const tools = await client.listTools();
         if (!tools.tools?.some((t) => t.name === "computer_status")) {
-          throw new Error("未识别到 MCP 工具列表");
+          throw new Error("MCP tool list not recognized");
         }
         return true;
       } catch (err) {
@@ -10187,8 +10187,8 @@ class RuntimeManager extends EventEmitter {
           if (Date.now() >= unregisteredDeadline || (currentChild._cfQuicFailure && elapsed >= quicFastFailThreshold)) {
             const fastErr = new Error(
               currentChild._cfQuicFailure
-                ? "Cloudflare QUIC 建连失败（未注册），触发快速回退"
-                : "Cloudflare 边缘注册探测超时（未注册），触发快速回退"
+                ? "Cloudflare QUIC connection failed (unregistered); triggering fast fallback"
+                : "Cloudflare edge registration probe timed out (unregistered); triggering fast fallback"
             );
             fastErr.cfTimeout = true;
             fastErr.cfQuicFailure = Boolean(currentChild._cfQuicFailure);
@@ -10207,7 +10207,7 @@ class RuntimeManager extends EventEmitter {
             if (localHealthOk) {
               this.writeAppLog(
                 "warn",
-                `检测到本地 TUN 虚拟网卡回环限制，本地服务 /health 正常且隧道进程已注册，跳过公网回连自检并放行连接 (${endpointUrl})`
+                `Local TUN loopback restriction detected; /health is OK and tunnel is registered, skipping public self-check (${endpointUrl})`
               );
               return true;
             }
@@ -10221,7 +10221,7 @@ class RuntimeManager extends EventEmitter {
       }
     }
     throw new Error(
-      `隧道地址暂未就绪: ${lastErr instanceof Error ? lastErr.message : "DNS 传播等待超时"}`
+      `Tunnel URL not ready yet: ${lastErr instanceof Error ? lastErr.message : "DNS propagation timed out"}`
     );
   }
 
@@ -12168,12 +12168,12 @@ class RuntimeManager extends EventEmitter {
             obj.status === "error" ||
             (typeof obj.exitCode === "number" && obj.exitCode !== 0);
           const parts = [];
-          if (isError) parts.push("调用失败");
+          if (isError) parts.push("Call failed");
           if (typeof obj.durationMs === "number") parts.push(`${obj.durationMs}ms`);
           if (obj.authKind) {
             parts.push(
               obj.authKind === "secret-key"
-                ? "密钥鉴权"
+                ? "Key auth"
                 : obj.authKind === "oauth"
                 ? "OAuth"
                 : String(obj.authKind)
