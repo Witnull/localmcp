@@ -83,14 +83,25 @@ async function openExternalUrl(url) {
   }
 }
 
-async function openLocalPath(targetPath) {
-  const resolved = path.resolve(String(targetPath || ""));
+async function openLocalPath(targetPath, { reveal = false } = {}) {
+  const raw = String(targetPath || "").trim();
+  if (!raw) return;
+  const expanded =
+    raw === "~"
+      ? os.homedir()
+      : /^~[\\/]/.test(raw)
+      ? path.join(os.homedir(), raw.slice(2))
+      : raw;
+  const resolved = path.resolve(expanded);
   if (process.platform === "win32") {
-    spawn("explorer.exe", [resolved], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+    const args = reveal ? [`/select,${resolved}`] : [resolved];
+    spawn("explorer.exe", args, { detached: true, stdio: "ignore", windowsHide: false }).unref();
   } else if (process.platform === "darwin") {
-    spawn("open", [resolved], { detached: true, stdio: "ignore" }).unref();
+    const args = reveal ? ["-R", resolved] : [resolved];
+    spawn("open", args, { detached: true, stdio: "ignore" }).unref();
   } else {
-    spawn("xdg-open", [resolved], { detached: true, stdio: "ignore" }).unref();
+    const target = reveal && fs.existsSync(resolved) && fs.statSync(resolved).isFile() ? path.dirname(resolved) : resolved;
+    spawn("xdg-open", [target], { detached: true, stdio: "ignore" }).unref();
   }
 }
 
@@ -360,7 +371,7 @@ async function startBridge() {
             : payload?.which === "audit"
             ? runtime.auditDir || path.join(dataDir, ".mcp-audit")
             : payload?.path || dataDir;
-        await openLocalPath(target);
+        await openLocalPath(target, { reveal: Boolean(payload?.reveal) });
         return { ok: true };
       }
       case "openDataDir":
