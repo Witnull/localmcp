@@ -32,7 +32,6 @@
     "desktop:ui": "vite build --config desktop/build/vite.config.mjs",
     "ui:markdown": "node scripts/build-ui-markdown.mjs",
     "ui:web": "node scripts/build-web-ui.mjs",
-    "android:sync": "node scripts/sync-android-assets.mjs",
     "desktop:silent": "electron desktop/main.cjs --silent",
     "desktop:smoke": "electron desktop/main.cjs --smoke-test",
     "desktop:sync": "node scripts/sync-installed-desktop.mjs",

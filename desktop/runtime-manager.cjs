@@ -11706,6 +11706,7 @@ class RuntimeManager extends EventEmitter {
     forceReloadMeshModule = false,
     force = false,
     reuseAgentProbes = false,
+    includeAgentProbes = false,
   } = {}) {
     const DISCOVER_CACHE_TTL_MS = 30_000;
     const { discoverLocalSkills, invalidateDiscoveryCache } = await this.importAppModule(
@@ -11718,14 +11719,11 @@ class RuntimeManager extends EventEmitter {
       "core",
       "tool-catalog.js"
     );
-    const { createDefaultProviders } = await this.importAppModule("src", "agents", "providers.js");
-    const { withExecutableLookupCache } = await this.importAppModule("src", "agents", "availability.js");
     const meshModuleUrl = pathToFileURL(path.join(this.rootDir, "src", "core", "mesh.js")).href;
     const { autoSyncMesh, meshInstalled } = await import(
       forceReloadMeshModule ? `${meshModuleUrl}?reload=${Date.now()}` : meshModuleUrl
     );
     const { listSkillPacks, syncEnabledSkillPacks } = await this.importAppModule("src", "core", "skill-packs.js");
-    const { detectAllAcpAgents, enrichProbeWithAcp } = await this.importAppModule("src", "agents", "acp-registry.js");
 
     if (force) {
       invalidateDiscoveryCache();
@@ -11734,57 +11732,59 @@ class RuntimeManager extends EventEmitter {
         const { clearEcosystemScanCache } = await this.importAppModule("src", "agents", "ecosystem-discovery.js");
         clearEcosystemScanCache?.();
       } catch {}
-      try {
-        const { clearEmbeddedRuntimeCache } = await this.importAppModule("src", "agents", "embedded-runtimes.js");
-        clearEmbeddedRuntimeCache?.();
-      } catch {}
     }
 
-    const canReuseProbeCache =
-      !force &&
-      !forceReloadMeshModule &&
-      (Boolean(reuseAgentProbes) || homedir === this.homedir);
-    const cachedProbes = canReuseProbeCache ? this._agentProbeCache.get(homedir) : null;
-    let agents;
-    let acpDetected;
-    let acpByEngine;
-    let detectedEngines;
-    if (cachedProbes && Date.now() - cachedProbes.at < DISCOVER_CACHE_TTL_MS) {
-      ({ agents, acpDetected, acpByEngine, detectedEngines } = cachedProbes);
-    } else {
-      const probed = withExecutableLookupCache(() => {
-        const rawAgents = Array.from(createDefaultProviders().values(), (provider) => provider.probe());
-        const nextAcpDetected = detectAllAcpAgents();
-        const nextAcpByEngine = new Map(
-          nextAcpDetected.map((item) => [String(item.engine || "").toLowerCase(), item])
-        );
-        const nextAgents = rawAgents.map((probe) =>
-          enrichProbeWithAcp(probe, { precomputedByEngine: nextAcpByEngine })
-        );
-        const nextDetectedEngines = new Set(
-          [
-            ...nextAgents.filter((a) => a.installed || a.running).map((a) => a.engine),
-            ...nextAcpDetected.filter((a) => a.acpSupported).map((a) => a.engine),
-          ].filter(Boolean)
-        );
-        return {
-          agents: nextAgents,
-          acpDetected: nextAcpDetected,
-          acpByEngine: nextAcpByEngine,
-          detectedEngines: nextDetectedEngines,
-        };
-      });
-      ({ agents, acpDetected, acpByEngine, detectedEngines } = probed);
-      this._agentProbeCache.set(homedir, {
-        at: Date.now(),
-        agents,
-        acpDetected,
-        acpByEngine,
-        detectedEngines,
-      });
-      if (this._agentProbeCache.size > 8) {
-        const oldestKey = this._agentProbeCache.keys().next().value;
-        if (oldestKey !== undefined) this._agentProbeCache.delete(oldestKey);
+    let agents = [];
+    let acpDetected = [];
+    let acpByEngine = new Map();
+    let detectedEngines = new Set();
+
+    if (includeAgentProbes) {
+      const { createDefaultProviders } = await this.importAppModule("src", "agents", "providers.js");
+      const { withExecutableLookupCache } = await this.importAppModule("src", "agents", "availability.js");
+      const { detectAllAcpAgents, enrichProbeWithAcp } = await this.importAppModule("src", "agents", "acp-registry.js");
+      const canReuseProbeCache =
+        !force &&
+        !forceReloadMeshModule &&
+        (Boolean(reuseAgentProbes) || homedir === this.homedir);
+      const cachedProbes = canReuseProbeCache ? this._agentProbeCache.get(homedir) : null;
+      if (cachedProbes && Date.now() - cachedProbes.at < DISCOVER_CACHE_TTL_MS) {
+        ({ agents, acpDetected, acpByEngine, detectedEngines } = cachedProbes);
+      } else {
+        const probed = withExecutableLookupCache(() => {
+          const rawAgents = Array.from(createDefaultProviders().values(), (provider) => provider.probe());
+          const nextAcpDetected = detectAllAcpAgents();
+          const nextAcpByEngine = new Map(
+            nextAcpDetected.map((item) => [String(item.engine || "").toLowerCase(), item])
+          );
+          const nextAgents = rawAgents.map((probe) =>
+            enrichProbeWithAcp(probe, { precomputedByEngine: nextAcpByEngine })
+          );
+          const nextDetectedEngines = new Set(
+            [
+              ...nextAgents.filter((a) => a.installed || a.running).map((a) => a.engine),
+              ...nextAcpDetected.filter((a) => a.acpSupported).map((a) => a.engine),
+            ].filter(Boolean)
+          );
+          return {
+            agents: nextAgents,
+            acpDetected: nextAcpDetected,
+            acpByEngine: nextAcpByEngine,
+            detectedEngines: nextDetectedEngines,
+          };
+        });
+        ({ agents, acpDetected, acpByEngine, detectedEngines } = probed);
+        this._agentProbeCache.set(homedir, {
+          at: Date.now(),
+          agents,
+          acpDetected,
+          acpByEngine,
+          detectedEngines,
+        });
+        if (this._agentProbeCache.size > 8) {
+          const oldestKey = this._agentProbeCache.keys().next().value;
+          if (oldestKey !== undefined) this._agentProbeCache.delete(oldestKey);
+        }
       }
     }
 
