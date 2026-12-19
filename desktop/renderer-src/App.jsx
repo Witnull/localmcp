@@ -18,6 +18,7 @@ import {
   FileText,
   Folder,
   FolderOpen,
+  FolderPlus,
   Globe,
   Link2,
   Radar,
@@ -28,7 +29,9 @@ import {
   MonitorSmartphone,
   Moon,
   Package,
+  Pencil,
   Pin,
+  Plus,
   Power,
   QrCode,
   RefreshCw,
@@ -37,6 +40,7 @@ import {
   Square,
   Sun,
   Terminal,
+  Trash2,
   Users,
   X,
   Zap,
@@ -977,6 +981,131 @@ function LibraryPage({
     }
   }
 
+  const [skillEditor, setSkillEditor] = useState(null);
+
+  async function handleAddCustomSkillDir() {
+    setBusy(true);
+    setError("");
+    try {
+      const resp = await api.invoke("addCustomSkillDir", {});
+      if (resp?.canceled) return;
+      if (resp?.library) commitLibrary(resp.library);
+      else {
+        const next = await fetchLibrarySWR(api, { force: true, autoSync: false, locale: uiLocale });
+        if (next) setLibrary(next);
+      }
+      onRefreshGuidePreview?.();
+      if (resp?.dir) pushToast?.(`Added skill folder: ${compactHomePath(resp.dir)}`);
+    } catch (err) {
+      setError(err.message || String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRemoveCustomSkillDir(dir) {
+    if (!dir) return;
+    setBusy(true);
+    setError("");
+    try {
+      const resp = await api.invoke("removeCustomSkillDir", { dir });
+      if (resp?.library) commitLibrary(resp.library);
+      onRefreshGuidePreview?.();
+      pushToast?.(`Removed skill folder: ${compactHomePath(dir)}`);
+    } catch (err) {
+      setError(err.message || String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function handleOpenCreateSkill() {
+    const defaultDir =
+      activeScopeRow?.skillDir ||
+      library?.activeDirectory?.path ||
+      "";
+    setSkillEditor({
+      mode: "create",
+      name: "",
+      description: "",
+      body: "# Instructions\n\nDescribe when and how the agent should use this skill.\n",
+      targetDir: defaultDir,
+      originalPath: "",
+      saving: false,
+      error: "",
+    });
+  }
+
+  async function handleOpenEditSkill(skill) {
+    if (!skill?.path) return;
+    setError("");
+    try {
+      const resp = await api.invoke("readSkillContent", { path: skill.path });
+      setSkillEditor({
+        mode: "edit",
+        name: resp?.name || skill.name || "",
+        description: resp?.description || skill.description || "",
+        body: resp?.body ?? "",
+        targetDir: "",
+        originalPath: resp?.path || skill.path,
+        saving: false,
+        error: "",
+      });
+    } catch (err) {
+      setError(err.message || String(err));
+    }
+  }
+
+  async function handleSaveSkillEditor(e) {
+    e?.preventDefault?.();
+    if (!skillEditor || skillEditor.saving) return;
+    setSkillEditor((prev) => (prev ? { ...prev, saving: true, error: "" } : prev));
+    try {
+      const resp = await api.invoke("saveSkill", {
+        name: skillEditor.name,
+        description: skillEditor.description,
+        body: skillEditor.body,
+        targetDir: skillEditor.mode === "create" ? skillEditor.targetDir : "",
+        originalPath: skillEditor.mode === "edit" ? skillEditor.originalPath : "",
+      });
+      if (resp?.library) commitLibrary(resp.library);
+      onRefreshGuidePreview?.();
+      pushToast?.(
+        skillEditor.mode === "edit"
+          ? `Updated skill "${skillEditor.name}"`
+          : `Created skill "${skillEditor.name}"`
+      );
+      setSkillEditor(null);
+    } catch (err) {
+      setSkillEditor((prev) =>
+        prev ? { ...prev, saving: false, error: err?.message || String(err) } : prev
+      );
+    }
+  }
+
+  async function handleDeleteSkill(skill) {
+    if (!skill?.name) return;
+    const ok = window.confirm(
+      `Delete skill "${skill.name}"?\n\nThis removes its folder and SKILL.md from:\n${skill.dirPath || skill.path || ""}`
+    );
+    if (!ok) return;
+    setBusy(true);
+    setError("");
+    try {
+      const resp = await api.invoke("deleteSkill", {
+        dirPath: skill.dirPath || "",
+        path: skill.path || "",
+      });
+      if (resp?.library) commitLibrary(resp.library);
+      onRefreshGuidePreview?.();
+      pushToast?.(`Deleted skill "${skill.name}"`);
+    } catch (err) {
+      setError(err.message || String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const skillPacks = library?.skillPacks || [];
   const discoveredDirs = library?.directories || [];
   const catalogRows = library?.catalogRows || [];
@@ -1127,9 +1256,17 @@ function LibraryPage({
               : libCopy.skillsPageHeading || libCopy.skillsHeading}
           </h2>
         </div>
-        <Button size="sm" variant="outline" disabled={busy} onClick={() => refresh()}>
-          {busy ? libCopy.rescanningBtn || libCopy.rescanBtn : libCopy.rescanBtn}
-        </Button>
+        <div className="flex shrink-0 items-center gap-2">
+          {isSkillsPage && (
+            <Button size="sm" disabled={busy || !library} onClick={handleOpenCreateSkill} className="gap-1.5">
+              <Plus size={ICON_SIZE.sm} strokeWidth={ICON_STROKE} className={ICON_CLS.sm} />
+              <span>New Skill</span>
+            </Button>
+          )}
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => refresh()}>
+            {busy ? libCopy.rescanningBtn || libCopy.rescanBtn : libCopy.rescanBtn}
+          </Button>
+        </div>
       </div>
 
       {error && (
@@ -1257,6 +1394,55 @@ function LibraryPage({
                   {libCopy.resetDirBtn}
                 </Button>
               </div>
+            </div>
+            <div className="flex min-h-11 flex-wrap items-center justify-between gap-2.5 py-2">
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                <span className="shrink-0 text-[14px] font-medium text-foreground">
+                  Custom Folders
+                </span>
+                {(library?.customSkillDirs || []).length > 0 ? (
+                  (library.customSkillDirs || []).map((dir) => (
+                    <span
+                      key={dir}
+                      className="inline-flex max-w-[360px] items-center gap-1.5 rounded-[2px] border border-border bg-muted/30 px-2 py-0.5 font-mono text-[13px] text-foreground"
+                      title={dir}
+                    >
+                      <span className="truncate">{compactHomePath(dir)}</span>
+                      <button
+                        type="button"
+                        className="text-muted-foreground hover:text-foreground"
+                        title={`Open ${dir}`}
+                        onClick={() => api.invoke("openPath", { path: dir })}
+                      >
+                        <FolderOpen size={13} strokeWidth={ICON_STROKE} />
+                      </button>
+                      <button
+                        type="button"
+                        className="text-muted-foreground hover:text-destructive"
+                        title={`Remove ${dir}`}
+                        disabled={busy}
+                        onClick={() => handleRemoveCustomSkillDir(dir)}
+                      >
+                        <X size={13} strokeWidth={ICON_STROKE} />
+                      </button>
+                    </span>
+                  ))
+                ) : (
+                  <span className="text-[13px] text-muted-foreground">
+                    Auto-discovered providers (Claude, Codex, Antigravity, Cursor, etc.) are scanned automatically. Add extra folders if needed.
+                  </span>
+                )}
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={handleAddCustomSkillDir}
+                className="shrink-0 gap-1.5"
+              >
+                <FolderPlus size={ICON_SIZE.sm} strokeWidth={ICON_STROKE} className={ICON_CLS.sm} />
+                <span>Add Folder</span>
+              </Button>
             </div>
           </div>
 
@@ -1395,6 +1581,30 @@ function LibraryPage({
                           variant="ghost"
                           size="icon"
                           className="size-8 shrink-0 text-muted-foreground hover:text-foreground"
+                          disabled={busy || !skill.path}
+                          title={`Edit ${skill.name}`}
+                          aria-label={`Edit ${skill.name}`}
+                          onClick={() => handleOpenEditSkill(skill)}
+                        >
+                          <Pencil size={ICON_SIZE.sm} strokeWidth={ICON_STROKE} className={ICON_CLS.sm} />
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="size-8 shrink-0 text-muted-foreground hover:text-destructive"
+                          disabled={busy || !openTarget}
+                          title={`Delete ${skill.name}`}
+                          aria-label={`Delete ${skill.name}`}
+                          onClick={() => handleDeleteSkill(skill)}
+                        >
+                          <Trash2 size={ICON_SIZE.sm} strokeWidth={ICON_STROKE} className={ICON_CLS.sm} />
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="size-8 shrink-0 text-muted-foreground hover:text-foreground"
                           disabled={!openTarget}
                           title={openTarget}
                           aria-label={libCopy.openSkillDirAria || libCopy.openDirBtn}
@@ -1451,6 +1661,146 @@ function LibraryPage({
               </div>
             </section>
           ) : null}
+
+          {skillEditor && (
+            <div
+              className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-[2px]"
+              role="dialog"
+              aria-modal="true"
+              aria-label={skillEditor.mode === "edit" ? `Edit Skill: ${skillEditor.name}` : "New Skill"}
+              onClick={() => !skillEditor.saving && setSkillEditor(null)}
+            >
+              <form
+                onSubmit={handleSaveSkillEditor}
+                onClick={(e) => e.stopPropagation()}
+                className="hg-panel flex max-h-[85vh] w-full max-w-2xl flex-col gap-3.5 overflow-hidden rounded-[4px] border border-border bg-background p-5 shadow-2xl"
+              >
+                <div className="flex items-center justify-between border-b border-border pb-2.5">
+                  <div className="flex items-baseline gap-2">
+                    <span className="font-mono text-[12.5px] text-muted-foreground">
+                      {skillEditor.mode === "edit" ? "[ EDIT SKILL ]" : "[ NEW SKILL ]"}
+                    </span>
+                    <h3 className="text-[15.5px] font-semibold">
+                      {skillEditor.mode === "edit" ? skillEditor.name : "Create Local Skill"}
+                    </h3>
+                  </div>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    className="size-7"
+                    disabled={skillEditor.saving}
+                    onClick={() => setSkillEditor(null)}
+                  >
+                    <X size={ICON_SIZE.sm} strokeWidth={ICON_STROKE} />
+                  </Button>
+                </div>
+
+                {skillEditor.error && (
+                  <p role="alert" className="rounded-[2px] border border-destructive/40 bg-destructive/10 px-3 py-2 text-[13px] text-destructive">
+                    {skillEditor.error}
+                  </p>
+                )}
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <label className="flex flex-col gap-1">
+                    <span className="text-[13px] font-medium text-foreground">Skill Name (slug)</span>
+                    <Input
+                      type="text"
+                      required
+                      disabled={skillEditor.saving || skillEditor.mode === "edit"}
+                      placeholder="e.g. deploy-checklist"
+                      value={skillEditor.name}
+                      onChange={(e) =>
+                        setSkillEditor((prev) => (prev ? { ...prev, name: e.target.value } : prev))
+                      }
+                      className="h-9 font-mono text-[13.5px]"
+                    />
+                  </label>
+                  {skillEditor.mode === "create" ? (
+                    <label className="flex flex-col gap-1">
+                      <span className="text-[13px] font-medium text-foreground">Save Folder</span>
+                      <select
+                        disabled={skillEditor.saving}
+                        value={skillEditor.targetDir}
+                        onChange={(e) =>
+                          setSkillEditor((prev) => (prev ? { ...prev, targetDir: e.target.value } : prev))
+                        }
+                        className="h-9 rounded-[3px] border border-input bg-background px-2.5 font-mono text-[13px] text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                      >
+                        {Array.from(
+                          new Map(
+                            [
+                              ...(library?.activeDirectory?.path
+                                ? [[library.activeDirectory.path, `${library.activeDirectory.label || "Primary"} (${compactHomePath(library.activeDirectory.path)})`]]
+                                : []),
+                              ...(library?.customSkillDirs || []).map((d) => [d, `Custom (${compactHomePath(d)})`]),
+                              ...discoveredDirs.map((d) => [d.path, `${getScopeDisplayName(d)} (${compactHomePath(d.path)})`]),
+                            ].filter(([p]) => Boolean(p))
+                          ).entries()
+                        ).map(([dirPath, label]) => (
+                          <option key={dirPath} value={dirPath}>
+                            {label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : (
+                    <div className="flex flex-col gap-1">
+                      <span className="text-[13px] font-medium text-foreground">File Path</span>
+                      <div className="flex h-9 items-center truncate rounded-[3px] border border-border bg-muted/30 px-2.5 font-mono text-[12.5px] text-muted-foreground" title={skillEditor.originalPath}>
+                        {compactHomePath(skillEditor.originalPath)}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <label className="flex flex-col gap-1">
+                  <span className="text-[13px] font-medium text-foreground">
+                    Description <span className="font-normal text-muted-foreground">(shown to MCP agents so they know when to use this skill)</span>
+                  </span>
+                  <Input
+                    type="text"
+                    disabled={skillEditor.saving}
+                    placeholder="When to trigger and what this skill helps the agent do"
+                    value={skillEditor.description}
+                    onChange={(e) =>
+                      setSkillEditor((prev) => (prev ? { ...prev, description: e.target.value } : prev))
+                    }
+                    className="h-9 text-[13.5px]"
+                  />
+                </label>
+
+                <label className="flex min-h-0 flex-1 flex-col gap-1">
+                  <span className="text-[13px] font-medium text-foreground">Instructions (SKILL.md Markdown)</span>
+                  <Textarea
+                    disabled={skillEditor.saving}
+                    value={skillEditor.body}
+                    onChange={(e) =>
+                      setSkillEditor((prev) => (prev ? { ...prev, body: e.target.value } : prev))
+                    }
+                    className="min-h-[220px] flex-1 resize-y font-mono text-[13px] leading-relaxed"
+                    placeholder="# Instructions&#10;&#10;Step-by-step guidance for the agent..."
+                  />
+                </label>
+
+                <div className="flex items-center justify-end gap-2 border-t border-border pt-3">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={skillEditor.saving}
+                    onClick={() => setSkillEditor(null)}
+                  >
+                    Cancel
+                  </Button>
+                  <Button type="submit" size="sm" disabled={skillEditor.saving || !skillEditor.name.trim()}>
+                    {skillEditor.saving ? "Saving..." : skillEditor.mode === "edit" ? "Save Changes" : "Create Skill"}
+                  </Button>
+                </div>
+              </form>
+            </div>
+          )}
         </>
       )}
 
@@ -3974,7 +4324,6 @@ export default function App() {
     { id: "access", label: dCopy.nav.accessChannel || dCopy.settings.accessHeading, icon: Link2 },
     { id: "perms", label: dCopy.nav.perms, icon: Shield },
     { id: "guide", label: dCopy.nav.guide, icon: FileText },
-    { id: "skills", label: dCopy.nav.skills, icon: Package },
     { id: "packs", label: dCopy.nav.packs, icon: Layers },
   ];
   const systemConfigItems = [
@@ -3988,7 +4337,6 @@ export default function App() {
     "dirs",
     "agents",
     "guide",
-    "skills",
     "packs",
   ].includes(view);
   const isSystemConfigView = systemConfigItems.some((it) => it.id === view);
@@ -4011,6 +4359,12 @@ export default function App() {
           : state.phase !== "connected" || isSyncingState
           ? "warn"
           : "",
+    },
+    {
+      id: "skills",
+      label: dCopy.nav.skills || "Skills",
+      icon: Package,
+      active: view === "skills",
     },
     {
       id: "logs",

@@ -1197,6 +1197,7 @@ class RuntimeManager extends EventEmitter {
     const settingsSig = [
       autoSyncSig,
       meshDir,
+      JSON.stringify(this.settings.customSkillDirs || []),
       JSON.stringify(this.settings.disabledSkills || []),
       JSON.stringify(this.settings.pinnedSkills || []),
       JSON.stringify(this.settings.disabledSessionEngines || []),
@@ -4305,6 +4306,10 @@ class RuntimeManager extends EventEmitter {
       autoScanDrives: true,
       autoInjectMesh: true,
       enabledSkillPacks: [],
+      customSkillDirs: String(seed.CUSTOM_SKILL_DIRS || "")
+        .split(path.delimiter)
+        .map((s) => s.trim())
+        .filter(Boolean),
       disabledSkills: [],
       pinnedSkills: [],
       disabledSessionEngines: [],
@@ -4429,6 +4434,9 @@ class RuntimeManager extends EventEmitter {
           autoInjectMesh: saved.autoInjectMesh !== false,
           enabledSkillPacks: Array.isArray(saved.enabledSkillPacks)
             ? Array.from(new Set(saved.enabledSkillPacks.map((s) => String(s || "").trim()).filter(Boolean)))
+            : [],
+          customSkillDirs: Array.isArray(saved.customSkillDirs)
+            ? Array.from(new Set(saved.customSkillDirs.map((s) => String(s || "").trim()).filter(Boolean)))
             : [],
           disabledSkills: Array.isArray(saved.disabledSkills)
             ? Array.from(new Set(saved.disabledSkills.map((s) => String(s || "").trim()).filter(Boolean)))
@@ -4781,6 +4789,11 @@ class RuntimeManager extends EventEmitter {
       );
       if (validManual.length > 0) next.manualAllowedRoots = validManual;
     }
+    if (has("customSkillDirs") && Array.isArray(diskObj.customSkillDirs)) {
+      next.customSkillDirs = Array.from(
+        new Set(diskObj.customSkillDirs.map((s) => String(s || "").trim()).filter(Boolean))
+      );
+    }
     if (has("disabledSkills") && Array.isArray(diskObj.disabledSkills)) {
       next.disabledSkills = Array.from(
         new Set(diskObj.disabledSkills.map((s) => String(s || "").trim()).filter(Boolean))
@@ -4919,6 +4932,18 @@ class RuntimeManager extends EventEmitter {
       if (zone && rest.cfAuthHostname === undefined) {
         rest.cfAuthHostname = cleanedPrefix ? `${cleanedPrefix}.${zone}` : zone;
       }
+    }
+
+    if (rest.customSkillDirs !== undefined) {
+      rest.customSkillDirs = Array.isArray(rest.customSkillDirs)
+        ? Array.from(
+            new Set(
+              rest.customSkillDirs
+                .map((s) => String(s || "").trim())
+                .filter((s) => s && !/[\r\n]/.test(s))
+            )
+          )
+        : [];
     }
 
     if (rest.disabledSkills !== undefined) {
@@ -5677,6 +5702,7 @@ class RuntimeManager extends EventEmitter {
         lastNotifiedVersion: unified.lastNotifiedVersion,
         autoScanDrives: Boolean(this.settings.autoScanDrives),
         autoInjectMesh: this.settings.autoInjectMesh !== false,
+        customSkillDirs: Array.isArray(this.settings.customSkillDirs) ? [...this.settings.customSkillDirs] : [],
         disabledSkills: Array.isArray(this.settings.disabledSkills) ? [...this.settings.disabledSkills] : [],
         pinnedSkills: Array.isArray(this.settings.pinnedSkills) ? [...this.settings.pinnedSkills] : [],
         launchAtStartup: Boolean(this.settings.launchAtStartup),
@@ -5826,6 +5852,7 @@ class RuntimeManager extends EventEmitter {
       "CONNECTION_MODE=" + (effectiveLocal ? "local" : this.settings.connectionMode),
       ...(this.instanceId ? [`LOCALMCP_INSTANCE_ID=${this.instanceId}`] : []),
       `PRIMARY_SKILL_DIR=${JSON.stringify(this.settings.primarySkillDir || "")}`,
+      `CUSTOM_SKILL_DIRS=${JSON.stringify((this.settings.customSkillDirs || []).join(path.delimiter))}`,
       `DISABLED_SKILLS=${JSON.stringify((this.settings.disabledSkills || []).join(","))}`,
       `PINNED_SKILLS=${JSON.stringify((this.settings.pinnedSkills || []).join(","))}`,
       `DISABLED_SESSION_ENGINES=${JSON.stringify((this.settings.disabledSessionEngines || []).join(","))}`,
@@ -6284,6 +6311,7 @@ class RuntimeManager extends EventEmitter {
       ...(this.instanceId ? { LOCALMCP_INSTANCE_ID: this.instanceId } : {}),
       FRP_PROXY_TYPE: String(this.settings.frpProxyType || "http").trim().toLowerCase() || "http",
       PRIMARY_SKILL_DIR: this.settings.primarySkillDir || "",
+      CUSTOM_SKILL_DIRS: (this.settings.customSkillDirs || []).join(path.delimiter),
       DISABLED_SKILLS: (this.settings.disabledSkills || []).join(","),
       PINNED_SKILLS: (this.settings.pinnedSkills || []).join(","),
       DISABLED_SESSION_ENGINES: (this.settings.disabledSessionEngines || []).join(","),
@@ -11827,6 +11855,7 @@ class RuntimeManager extends EventEmitter {
     const skills = discoverLocalSkills({
       homedir,
       primarySkillDir: this.settings.primarySkillDir,
+      customSkillDirs: this.settings.customSkillDirs || [],
       disabledSkills: this.settings.disabledSkills || [],
       pinnedSkills: this.settings.pinnedSkills || [],
       includeDisabled: true,
@@ -11974,6 +12003,29 @@ class RuntimeManager extends EventEmitter {
       });
     }
 
+    for (const dirRecord of skills.directories || []) {
+      if (!String(dirRecord.id || "").startsWith("custom-dir-")) continue;
+      if (catalogRows.some((r) => r.skillDir && path.relative(r.skillDir, dirRecord.path) === "")) continue;
+      catalogRows.push({
+        id: dirRecord.id,
+        label: dirRecord.label,
+        engine: "",
+        isPrimary: false,
+        isCustomDir: true,
+        installedProgram: false,
+        sessionEnabled: false,
+        detected: true,
+        status: "ready",
+        skillDir: dirRecord.path,
+        executable: "",
+        openTargetPath: dirRecord.path,
+        skillCount: dirRecord.skillCount ?? 0,
+        dirSkills: dirRecord.skills || [],
+        linked: false,
+        hasMesh: false,
+      });
+    }
+
     catalogRows.sort((a, b) => {
       const ra = statusRank[a.status] ?? 9;
       const rb = statusRank[b.status] ?? 9;
@@ -11986,6 +12038,7 @@ class RuntimeManager extends EventEmitter {
       ...skills,
       installed,
       autoInjectMesh: autoInject,
+      customSkillDirs: Array.isArray(this.settings.customSkillDirs) ? [...this.settings.customSkillDirs] : [],
       disabledSkills: Array.isArray(this.settings.disabledSkills) ? [...this.settings.disabledSkills] : [],
       pinnedSkills: Array.isArray(this.settings.pinnedSkills) ? [...this.settings.pinnedSkills] : [],
       maxPinnedSkills: 10,

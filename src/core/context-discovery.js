@@ -285,6 +285,7 @@ function normalizePinnedSkills(pinnedSkills) {
 export function discoverLocalSkills({
   homedir = os.homedir(),
   primarySkillDir = "",
+  customSkillDirs = [],
   maxSkillsPreview = 15,
   useCache = false,
   disabledSkills = [],
@@ -292,12 +293,21 @@ export function discoverLocalSkills({
   includeDisabled = false,
 } = {}) {
   const primaryPath = path.resolve(primarySkillDir || path.join(homedir, ".agents", "skills"));
+  const customDirs = Array.from(
+    new Set(
+      (Array.isArray(customSkillDirs) ? customSkillDirs : [])
+        .map((d) => String(d || "").trim())
+        .filter(Boolean)
+        .map((d) => path.resolve(d))
+    )
+  );
   const disabledSet = normalizeDisabledSkills(disabledSkills);
   const pinnedList = normalizePinnedSkills(pinnedSkills);
   const pinnedSet = new Set(pinnedList);
   const disabledCacheKey = Array.from(disabledSet).sort().join(",");
   const pinnedCacheKey = pinnedList.join(",");
-  const cacheKey = `${homedir}|${primaryPath}|${maxSkillsPreview}|${includeDisabled ? 1 : 0}|${disabledCacheKey}|${pinnedCacheKey}`;
+  const customCacheKey = customDirs.join(path.delimiter);
+  const cacheKey = `${homedir}|${primaryPath}|${customCacheKey}|${maxSkillsPreview}|${includeDisabled ? 1 : 0}|${disabledCacheKey}|${pinnedCacheKey}`;
   if (useCache) {
     const hit = skillsCache.get(cacheKey);
     if (
@@ -317,6 +327,16 @@ export function discoverLocalSkills({
     dir: primaryPath,
   };
   if (!candidates.includes(selected)) candidates.push(selected);
+  customDirs.forEach((dir, idx) => {
+    if (!candidates.some((item) => item.dir && path.relative(item.dir, dir) === "")) {
+      candidates.push({
+        id: `custom-dir-${idx + 1}`,
+        label: path.basename(dir) || dir,
+        dir,
+        isCustomDir: true,
+      });
+    }
+  });
   const directories = [];
   const dirMtimes = [];
   let globalMostRecent = null;
@@ -838,9 +858,10 @@ export function buildServerInstructions({ config, guideRawOverride, peerGateway 
       : { mode: "none", activeFile: null, raw: "", files: [] };
   const skills = discoverLocalSkills({
     primarySkillDir: config.state.primarySkillDir,
+    customSkillDirs: config.state.customSkillDirs || [],
     disabledSkills: config.state.disabledSkills || [],
     pinnedSkills: config.state.pinnedSkills || [],
-    maxSkillsPreview: 10,
+    maxSkillsPreview: 30,
     useCache: true,
   });
   const shellInfo = resolveActiveShellInfo(config.state);
@@ -871,76 +892,25 @@ export function buildServerInstructions({ config, guideRawOverride, peerGateway 
     lines.push("", `User guide (${guide.path}): empty.`);
   }
 
-  const instrLocale = resolveInstructionLocale(config.state.uiLanguage || "auto");
-  const sessionPreviewHint =
-    instrLocale === "en"
-      ? "When agent_dispatch / agent_result returns a key-free sessionUrl (or build one from localmcp_info / agent_list sessionUrlTemplate + { engine, sessionId }), share it so the user can open Remote Workbench live."
-      : instrLocale === "ja"
-      ? "agent_dispatch / agent_result が返すキー不要の sessionUrl（または localmcp_info / agent_list の sessionUrlTemplate と { engine, sessionId } による連結URL）を共有すると、ユーザーはリモートワークベンチで即座にライブ確認できます。"
-      : "拿到 agent_dispatch / agent_result 返回的无密钥 sessionUrl（或用 localmcp_info / agent_list 的 sessionUrlTemplate 拼接 { engine, sessionId }）时，可直接发给用户打开远程工作台实时预览或接管。";
-  lines.push("", "Default working practices:", ...defaults.map((d) => `- ${d}`), `- ${sessionPreviewHint}`);
-
-  const peers = peerGateway?.listPeers?.() || [];
-  if (peers.length > 0) {
-    const peerPreview = peers
-      .slice(0, 8)
-      .map((p) => `${p.alias || p.hostname || p.deviceId}(${p.deviceId}:${p.status})`)
-      .join(", ");
-    const multiDeviceHint =
-      instrLocale === "en"
-        ? `Multi-device gateway (${peers.length} paired: ${peerPreview}): pass optional 'device' (ID/alias/host, or 'list' on localmcp_info) or '@device/target' in agent_dispatch to route remotely.`
-        : instrLocale === "ja"
-        ? `マルチデバイスゲートウェイ（${peers.length}台連携: ${peerPreview}）：任意の 'device' 引数（ID/別名/ホスト名、または localmcp_info で 'list'）や agent_dispatch の '@device/target' 指定で他端末を操作できます。`
-        : `多设备网关（已配对 ${peers.length} 台: ${peerPreview}）：传入可选参数 'device'（支持设备 ID/别名/主机名，或 localmcp_info 传 'list'）或在 agent_dispatch 的 target 使用 '@设备/目标' 即可跨机路由执行。`;
-    lines.push(`- ${multiDeviceHint}`);
-  }
-
-  const roomsRoster = roomService?.getRosterSummaryForMesh?.() || [];
-  if (roomsRoster.length > 0) {
-    const rosterPreview = roomsRoster
-      .slice(0, 6)
-      .map((r) => `${r.title}(${r.id},master=@${r.masterAlias || "none"},nodes=${r.members.map((m) => `@${m.alias}`).join("/")})`)
-      .join("; ");
-    const roomHint =
-      instrLocale === "en"
-        ? `Collab Rooms (${roomsRoster.length}: ${rosterPreview}): recall ledger via agent_notify(action="room_read", anchor="room://<roomId>/msg/<seq>"), post via action="room_post", or queue non-blocking user decisions via action="ask_user" (full enabled local capabilities unlock after POLICY_ACK).`
-        : instrLocale === "ja"
-        ? `コラボルーム（${roomsRoster.length}件: ${rosterPreview}）：agent_notify(action="room_read", anchor="room://<roomId>/msg/<seq>") で履歴参照、action="room_post" で投稿、ユーザー確認は非同期の action="ask_user" でキュー投入できます（POLICY_ACK 確認後はフル権限）。`
-        : `协同群（${roomsRoster.length} 个: ${rosterPreview}）：按需通过 agent_notify(action="room_read", anchor="room://<roomId>/msg/<seq>") 回查账本、action="room_post" 写入群消息；需用户决策或触达策略边界时优先调用非阻塞 action="ask_user"（确认 POLICY_ACK 后默认放行完整本地能力）。`;
-    lines.push(`- ${roomHint}`);
-  } else if (config.state.allowAgents) {
-    const askHint =
-      instrLocale === "en"
-        ? `Async ask_user: when user confirmation is needed and the user may be offline, call agent_notify(action="ask_user", title="...", options=[...], reply_to="<engine>:<sessionId>") to queue a durable card and auto-resume upon reply.`
-        : instrLocale === "ja"
-        ? `非同期 ask_user：オフラインの可能性があるユーザー確認には agent_notify(action="ask_user", title="...", options=[...], reply_to="<engine>:<sessionId>") を使い、回答後に自動で再開してください。`
-        : `离线异步提问：需要用户拍板或确认策略边界且用户可能离线时，调用 agent_notify(action="ask_user", title="...", options=[...], reply_to="<engine>:<sessionId>") 持久入队，用户稍后回答将自动唤醒原会话续跑。`;
-    lines.push(`- ${askHint}`);
-  }
-  if (config.state.allowAgents) {
-    const handoffHint =
-      instrLocale === "en"
-        ? `Cross-engine handoff shortcut: if a user message starts with '↪ @handoff/<shortId>', recall the paired context snapshot via agent_notify(action="room_read", anchor="@handoff/<shortId>") before answering.`
-        : instrLocale === "ja"
-        ? `クロスエンジン引継ぎ：メッセージ先頭が '↪ @handoff/<shortId>' の場合、回答前に agent_notify(action="room_read", anchor="@handoff/<shortId>") で履歴スナップショットを取得してください。`
-        : `跨软件无感交接：若用户首行带有 '↪ @handoff/<shortId>'，请先调用 agent_notify(action="room_read", anchor="@handoff/<shortId>") 毫秒级读取前序配对上下文快照再继续回答。`;
-    const cuaCallbackHint =
-      instrLocale === "en"
-        ? `Bidirectional CUA & MCP reply loop: reach desktop-only apps without CLI/CDP flags (such as Google Gemini Desktop) via CUA (agent_dispatch / agent_notify with engine="gemini" and reply_to="<your_session_id>", or desktop_inspect + desktop_act when GUI is enabled); whenever an inbound message carries '[... | reply_to: <target>]', prefer a Stable LocalMCP connector when multiple are mounted (name containing 'Stable' / '稳定' to avoid re-authorization prompts after daily updates) and directly call agent_notify(to_agent="<target>", message="<your_reply>") (plus task_id if present) back to the caller session.`
-        : instrLocale === "ja"
-        ? `双方向 CUA・MCP 返信ループ：Google Gemini デスクトップ版など CLI/CDP 非対応アプリへは CUA（engine="gemini" と reply_to="<自セッションID>" を指定した agent_dispatch / agent_notify）で送信します。受信メッセージに '[... | reply_to: <target>]' が含まれる場合は、複数接続時は安定版 LocalMCP コネクタ（名前に Stable / 稳定 を含むもの。更新時の再承認ポップアップを回避）を優先して agent_notify(to_agent="<target>", message="<返信内容>") を呼び出し、送信元セッションへ直接返信してください。`
-        : `双向 CUA 与 MCP 直回闭环：向桌面端 Google Gemini 等无 CLI/CDP 接口应用发消息时走 CUA 无障碍通道（调用 agent_dispatch / agent_notify 传 engine="gemini" 与 reply_to="<当前会话ID>"）；若收到带有 '[... | reply_to: <target>]' 的消息，作答时请优先选用稳定版 LocalMCP 连接器（名称含 Stable / stable / 稳定，避免日常更新触发重新点授权；未配置稳定版时再用常规 LocalMCP）直接调用 agent_notify(to_agent="<target>", message="<你的回复>")（若带 Task ID 可一并传 task_id）将回复实时推回发起方会话。`;
-    lines.push(`- ${handoffHint}`, `- ${cuaCallbackHint}`);
-  }
+  lines.push("", "Default working practices:", ...defaults.map((d) => `- ${d}`));
 
   if (skills.skills.length > 0) {
-    const preview =
-      skills.activeDirectory.skills.length > 0
-        ? skills.activeDirectory.skills
-        : skills.skills.slice(0, 10).map((s) => s.name);
+    const previewItems = skills.skills.slice(0, 30);
+    const skillLines = previewItems.map((s) => {
+      const desc = String(s.description || "").replace(/\s+/g, " ").trim();
+      const shortDesc = desc.length > 120 ? `${desc.slice(0, 117)}...` : desc;
+      return shortDesc ? `- ${s.name}: ${shortDesc}` : `- ${s.name}`;
+    });
+    const moreNote =
+      skills.skills.length > previewItems.length
+        ? `... (${skills.skills.length - previewItems.length} more skill(s); call computer_status({ includeSkillDetails: true }) to list all)`
+        : "";
     lines.push(
       "",
-      `Local skills (${skills.skills.length} in ${skills.activeDirectory.path}): ${preview.join(", ")}`
+      `Local skills (${skills.skills.length} available — proactively check these before acting whenever a task matches):`,
+      ...skillLines,
+      ...(moreNote ? [moreNote] : []),
+      `To load and follow a matching skill, call computer_status({ skillName: "<name>" }) (or read its SKILL.md via read_slices) and apply its instructions.`
     );
   }
 

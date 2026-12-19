@@ -458,6 +458,10 @@ export function createRuntimeConfig({ cwd = process.cwd(), env = process.env, co
     port: Number(env.PORT ?? 8787),
     connectionMode: env.CONNECTION_MODE === "local" ? "local" : "tunnel",
     primarySkillDir: expandHome(env.PRIMARY_SKILL_DIR || ""),
+    customSkillDirs: String(env.CUSTOM_SKILL_DIRS || "")
+      .split(path.delimiter)
+      .map((s) => expandHome(s.trim()))
+      .filter(Boolean),
     disabledSkills: String(env.DISABLED_SKILLS || "")
       .split(",")
       .map((s) => s.trim())
@@ -557,6 +561,10 @@ export function createRuntimeConfig({ cwd = process.cwd(), env = process.env, co
       state.publicMcpUrl = String(pick("PUBLIC_MCP_URL") ?? "").trim();
       state.customIconPath = expandHome(String(pick("LOCAL_MCP_CUSTOM_ICON") ?? "").trim());
       state.primarySkillDir = expandHome(pick("PRIMARY_SKILL_DIR") || "");
+      state.customSkillDirs = String(pick("CUSTOM_SKILL_DIRS") || "")
+        .split(path.delimiter)
+        .map((s) => expandHome(s.trim()))
+        .filter(Boolean);
       state.disabledSkills = String(pick("DISABLED_SKILLS") || "")
         .split(",")
         .map((s) => s.trim())
@@ -651,18 +659,24 @@ export function createRuntimeConfig({ cwd = process.cwd(), env = process.env, co
     }
   }
 
-  let cachedExtraReadRoots = { at: 0, primarySkillDir: "", roots: [] };
+  let cachedExtraReadRoots = { at: 0, key: "", roots: [] };
 
   function getCachedExtraReadRoots() {
     const now = Date.now();
     const primary = String(state.primarySkillDir || "");
-    if (now - cachedExtraReadRoots.at < 60_000 && cachedExtraReadRoots.primarySkillDir === primary) {
+    const customList = Array.isArray(state.customSkillDirs) ? state.customSkillDirs : [];
+    const key = `${primary}|${customList.join(path.delimiter)}`;
+    if (now - cachedExtraReadRoots.at < 60_000 && cachedExtraReadRoots.key === key) {
       return cachedExtraReadRoots.roots;
     }
-    const roots = [...getStandardSkillCandidates(), { dir: primary }]
+    const roots = [
+      ...getStandardSkillCandidates(),
+      { dir: primary },
+      ...customList.map((dir) => ({ dir })),
+    ]
       .map((item) => item.dir)
       .filter((dir) => dir && existsSync(dir));
-    cachedExtraReadRoots = { at: now, primarySkillDir: primary, roots };
+    cachedExtraReadRoots = { at: now, key, roots };
     return roots;
   }
 

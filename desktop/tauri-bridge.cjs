@@ -360,6 +360,152 @@ async function startBridge() {
         runtime.emitState();
         return { canceled: false };
       }
+      case "addCustomSkillDir": {
+        const { invalidateDiscoveryCache } = await runtime.importAppModule("src", "core", "context-discovery.js");
+        let dir = String(payload?.dir || "").trim();
+        if (!dir) {
+          const picked = await pickDirectoryDialog("Select Custom Skills Folder");
+          if (picked.canceled || !picked.path) return { canceled: true };
+          dir = picked.path;
+        }
+        const resolved = path.resolve(dir);
+        const existing = Array.isArray(runtime.settings.customSkillDirs) ? runtime.settings.customSkillDirs : [];
+        const nextDirs = existing.some((d) => path.relative(path.resolve(d), resolved) === "")
+          ? existing
+          : [...existing, resolved];
+        runtime.saveSettings({ customSkillDirs: nextDirs });
+        invalidateDiscoveryCache();
+        runtime.invalidateDiscoverToolsCache({ includeAgentProbes: false });
+        const library = await runtime.discoverLocalTools({ autoSync: false, force: true });
+        await runtime.notifyActiveBackendReload?.();
+        runtime.emitState();
+        return { canceled: false, dir: resolved, library };
+      }
+      case "removeCustomSkillDir": {
+        const { invalidateDiscoveryCache } = await runtime.importAppModule("src", "core", "context-discovery.js");
+        const target = String(payload?.dir || "").trim();
+        if (!target) throw new Error("Missing custom skills folder path.");
+        const resolvedTarget = path.resolve(target);
+        const existing = Array.isArray(runtime.settings.customSkillDirs) ? runtime.settings.customSkillDirs : [];
+        const nextDirs = existing.filter((d) => path.relative(path.resolve(d), resolvedTarget) !== "");
+        runtime.saveSettings({ customSkillDirs: nextDirs });
+        invalidateDiscoveryCache();
+        runtime.invalidateDiscoverToolsCache({ includeAgentProbes: false });
+        const library = await runtime.discoverLocalTools({ autoSync: false, force: true });
+        await runtime.notifyActiveBackendReload?.();
+        runtime.emitState();
+        return { ok: true, library };
+      }
+      case "readSkillContent": {
+        const { getStandardSkillCandidates } = await runtime.importAppModule("src", "core", "context-discovery.js");
+        const homedir = os.homedir();
+        const primaryPath = path.resolve(runtime.settings.primarySkillDir || path.join(homedir, ".agents", "skills"));
+        const allowedRoots = [
+          ...getStandardSkillCandidates(homedir).map((c) => path.resolve(c.dir)),
+          primaryPath,
+          ...(Array.isArray(runtime.settings.customSkillDirs) ? runtime.settings.customSkillDirs : []).map((d) => path.resolve(d)),
+        ];
+        const rawPath = String(payload?.path || "").trim();
+        if (!rawPath) throw new Error("Missing skill path.");
+        const resolved = path.resolve(rawPath);
+        if (path.basename(resolved).toLowerCase() !== "skill.md") {
+          throw new Error("Only SKILL.md files can be read.");
+        }
+        const inside = allowedRoots.some((root) => {
+          const rel = path.relative(root, resolved);
+          return rel && !rel.startsWith("..") && !path.isAbsolute(rel);
+        });
+        if (!inside) throw new Error("Skill path is outside allowed skill folders.");
+        const raw = fs.readFileSync(resolved, "utf8");
+        let name = path.basename(path.dirname(resolved));
+        let description = "";
+        let body = raw;
+        const fmMatch = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
+        if (fmMatch) {
+          const fmLines = fmMatch[1].split(/\r?\n/);
+          for (const line of fmLines) {
+            const mName = line.match(/^\s*name\s*:\s*(.+?)\s*$/i);
+            if (mName) name = mName[1].replace(/^["']|["']$/g, "").trim();
+            const mDesc = line.match(/^\s*description\s*:\s*(.+?)\s*$/i);
+            if (mDesc) description = mDesc[1].replace(/^["']|["']$/g, "").trim();
+          }
+          body = fmMatch[2].replace(/^\r?\n/, "");
+        }
+        return { ok: true, name, description, body, raw, path: resolved, dirPath: path.dirname(resolved) };
+      }
+      case "saveSkill": {
+        const { getStandardSkillCandidates, invalidateDiscoveryCache } = await runtime.importAppModule("src", "core", "context-discovery.js");
+        const homedir = os.homedir();
+        const primaryPath = path.resolve(runtime.settings.primarySkillDir || path.join(homedir, ".agents", "skills"));
+        const allowedRoots = [
+          ...getStandardSkillCandidates(homedir).map((c) => path.resolve(c.dir)),
+          primaryPath,
+          ...(Array.isArray(runtime.settings.customSkillDirs) ? runtime.settings.customSkillDirs : []).map((d) => path.resolve(d)),
+        ];
+        const cleanName = String(payload?.name || "").trim();
+        if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(cleanName)) {
+          throw new Error("Skill name must be 1–64 chars (letters, numbers, '.', '_', '-').");
+        }
+        const cleanDesc = String(payload?.description || "").replace(/[\r\n]+/g, " ").trim();
+        const cleanBody = String(payload?.body || "").replace(/\r\n/g, "\n").trim();
+        const quotedDesc = cleanDesc ? JSON.stringify(cleanDesc) : '""';
+        const markdown = `---\nname: ${cleanName}\ndescription: ${quotedDesc}\n---\n\n${cleanBody}\n`;
+
+        let skillMdPath = "";
+        if (payload?.originalPath) {
+          const resolvedOrig = path.resolve(String(payload.originalPath));
+          if (path.basename(resolvedOrig).toLowerCase() !== "skill.md") {
+            throw new Error("Invalid skill file path.");
+          }
+          const inside = allowedRoots.some((root) => {
+            const rel = path.relative(root, resolvedOrig);
+            return rel && !rel.startsWith("..") && !path.isAbsolute(rel);
+          });
+          if (!inside) throw new Error("Skill path is outside allowed skill folders.");
+          skillMdPath = resolvedOrig;
+        } else {
+          const targetBase = path.resolve(String(payload?.targetDir || "").trim() || primaryPath);
+          const validBase = allowedRoots.some((root) => path.relative(root, targetBase) === "");
+          if (!validBase) throw new Error("Target folder is not a configured skill folder.");
+          const skillDir = path.join(targetBase, cleanName);
+          fs.mkdirSync(skillDir, { recursive: true });
+          skillMdPath = path.join(skillDir, "SKILL.md");
+        }
+        fs.writeFileSync(skillMdPath, markdown, "utf8");
+        invalidateDiscoveryCache();
+        runtime.invalidateDiscoverToolsCache({ includeAgentProbes: false });
+        const library = await runtime.discoverLocalTools({ autoSync: false, force: true });
+        await runtime.notifyActiveBackendReload?.();
+        runtime.emitState();
+        return { ok: true, path: skillMdPath, dirPath: path.dirname(skillMdPath), library };
+      }
+      case "deleteSkill": {
+        const { getStandardSkillCandidates, invalidateDiscoveryCache } = await runtime.importAppModule("src", "core", "context-discovery.js");
+        const homedir = os.homedir();
+        const primaryPath = path.resolve(runtime.settings.primarySkillDir || path.join(homedir, ".agents", "skills"));
+        const allowedRoots = [
+          ...getStandardSkillCandidates(homedir).map((c) => path.resolve(c.dir)),
+          primaryPath,
+          ...(Array.isArray(runtime.settings.customSkillDirs) ? runtime.settings.customSkillDirs : []).map((d) => path.resolve(d)),
+        ];
+        const rawDir = String(payload?.dirPath || (payload?.path ? path.dirname(String(payload.path)) : "")).trim();
+        if (!rawDir) throw new Error("Missing skill directory.");
+        const resolvedDir = path.resolve(rawDir);
+        const isDirectChild = allowedRoots.some((root) => {
+          const rel = path.relative(root, resolvedDir);
+          return rel && !rel.startsWith("..") && !path.isAbsolute(rel) && !rel.includes(path.sep);
+        });
+        if (!isDirectChild || !fs.existsSync(path.join(resolvedDir, "SKILL.md"))) {
+          throw new Error("Refusing to delete: path is not a valid local skill folder.");
+        }
+        fs.rmSync(resolvedDir, { recursive: true, force: true });
+        invalidateDiscoveryCache();
+        runtime.invalidateDiscoverToolsCache({ includeAgentProbes: false });
+        const library = await runtime.discoverLocalTools({ autoSync: false, force: true });
+        await runtime.notifyActiveBackendReload?.();
+        runtime.emitState();
+        return { ok: true, library };
+      }
       case "getLogs": {
         const src = String(payload?.source || payload?.channel || "audit");
         const lim = Number(payload?.limit || 300);

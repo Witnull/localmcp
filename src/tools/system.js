@@ -925,11 +925,12 @@ export function createSystemTools({
     {
       name: "computer_status",
       title: "Computer status",
-      description: "Return host status, allowed roots, capabilities, GUIDE rules, and skills.",
+      description: "Return host status, allowed roots, capabilities, GUIDE rules, and local skills (pass skillName to read a skill's SKILL.md).",
       inputSchema: {
         type: "object",
         properties: {
           includeSkillDetails: { type: "boolean" },
+          skillName: { type: "string", description: "Optional enabled skill name to read its full SKILL.md instructions." },
         },
         additionalProperties: false,
       },
@@ -940,10 +941,44 @@ export function createSystemTools({
         const guide = loadGuideState(config.state.guideFilePath);
         const rawSkills = discoverLocalSkills({
           primarySkillDir: config.state.primarySkillDir,
+          customSkillDirs: config.state.customSkillDirs || [],
           disabledSkills: config.state.disabledSkills || [],
           pinnedSkills: config.state.pinnedSkills || [],
           useCache: true,
         });
+        const requestedSkillName = String(args?.skillName || "").trim();
+        let requestedSkill = null;
+        if (requestedSkillName) {
+          const match = rawSkills.skills.find(
+            (s) => String(s.name || "").toLowerCase() === requestedSkillName.toLowerCase()
+          );
+          if (match && match.path) {
+            try {
+              const rawContent = readFileSync(match.path, "utf8");
+              requestedSkill = {
+                found: true,
+                name: match.name,
+                description: match.description || "",
+                path: match.path,
+                dirPath: match.dirPath || path.dirname(match.path),
+                sourceLabel: match.sourceLabel || "",
+                content: truncateText(rawContent, 60_000),
+              };
+            } catch (err) {
+              requestedSkill = {
+                found: false,
+                name: match.name,
+                error: err?.message || String(err),
+              };
+            }
+          } else {
+            requestedSkill = {
+              found: false,
+              name: requestedSkillName,
+              availableSkills: rawSkills.skills.map((s) => s.name),
+            };
+          }
+        }
         const localSkills = {
           activeDirectory: rawSkills.activeDirectory,
           totalCount: rawSkills.skills.length,
@@ -957,6 +992,7 @@ export function createSystemTools({
             ? rawSkills.skills
             : rawSkills.skills.map((s) => s.name),
           mostRecentSkill: rawSkills.mostRecentSkill,
+          ...(requestedSkill ? { requestedSkill } : {}),
         };
         const mcpRuntime = buildRuntime(authContext);
         const unifiedUpdate = getUnifiedUpdateStatus({ config, agentHub });
