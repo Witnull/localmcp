@@ -4331,7 +4331,6 @@ export default function App() {
     { id: "about", label: dCopy.nav.about, icon: Radar },
   ];
   const isAccessConfigView = [
-    "access-home",
     "access",
     "perms",
     "dirs",
@@ -4340,10 +4339,8 @@ export default function App() {
     "packs",
   ].includes(view);
   const isSystemConfigView = systemConfigItems.some((it) => it.id === view);
-  const isSettingsRootView =
-    view === "settings-home" || view === "policy" || view === "policy-rules" || isSystemConfigView;
+  const isSettingsRootView = view === "policy" || view === "policy-rules" || isSystemConfigView;
   const isSettingsHubView = isSettingsRootView || isAccessConfigView;
-  const subnavLevel = isAccessConfigView ? "access" : "root";
   const isWorkbenchView = view === "messages" || view === "contacts";
   const hasUpdateNotice = false;
   const pendingQuestionsBadge = Number(state?.pendingQuestionCount || 0);
@@ -4352,7 +4349,7 @@ export default function App() {
       id: "connect",
       label: dCopy.nav.connectRail || dCopy.nav.connect,
       icon: Power,
-      active: view === "connect" || (isAccessConfigView && accessEntryOriginRef.current === "connect"),
+      active: view === "connect",
       dotTone:
         state.phase === "error"
           ? "err"
@@ -4396,10 +4393,7 @@ export default function App() {
     .filter((l) => l.trim()).length;
 
   const roomsCopy = UI_COPY.workbench?.rooms || {};
-  const isSettingsRailActive =
-    isSettingsRootView ||
-    isSystemConfigView ||
-    (isAccessConfigView && accessEntryOriginRef.current === "settings");
+  const isSettingsRailActive = isSettingsHubView;
 
   const mainOriginLabel =
     lastMainViewRef.current === "messages"
@@ -4408,29 +4402,17 @@ export default function App() {
       ? UI_COPY.workbench?.rooms?.tabContacts || "Contacts"
       : dCopy.nav.connectRail || dCopy.nav.connect;
 
-  const subnavBreadcrumb = (() => {
-    if (subnavLevel === "access") {
-      const fromSettings = accessEntryOriginRef.current === "settings";
-      return {
-        parentLabel: fromSettings
-          ? dCopy.nav.settingsRail || dCopy.nav.systemConfigRail
-          : dCopy.nav.connectRail || dCopy.nav.connect,
-        currentLabel: dCopy.nav.accessConfigRail || dCopy.nav.menuAccessGroup,
-        onBack: () => setView(fromSettings ? "settings-home" : "connect"),
-      };
-    }
-    return {
-      parentLabel: mainOriginLabel,
-      currentLabel: dCopy.nav.settingsRail || dCopy.nav.systemConfigRail,
-      onBack: () => {
-        const target = lastMainViewRef.current || "connect";
-        setView(target);
-        if (target === "messages" || target === "contacts") {
-          syncEmbeddedWorkbench(target);
-        }
-      },
-    };
-  })();
+  const subnavBreadcrumb = {
+    parentLabel: mainOriginLabel,
+    currentLabel: dCopy.nav.settingsRail || dCopy.nav.systemConfigRail,
+    onBack: () => {
+      const target = lastMainViewRef.current || "connect";
+      setView(target);
+      if (target === "messages" || target === "contacts") {
+        syncEmbeddedWorkbench(target);
+      }
+    },
+  };
 
   return (
     <div
@@ -4576,7 +4558,7 @@ export default function App() {
                   ? "border-[var(--hg-accent)] bg-[var(--hg-accent)]/14 text-foreground"
                   : "border-transparent text-muted-foreground hover:bg-accent/60 hover:text-foreground"
               }`}
-              onClick={() => setView("settings-home")}
+              onClick={() => setView("access")}
             >
               <span className="relative inline-flex h-5 w-6 items-center justify-center">
                 <SlidersHorizontal
@@ -4604,7 +4586,7 @@ export default function App() {
         {isSettingsHubView && (
           <nav
             data-settings-subnav="true"
-            data-settings-hub={subnavLevel}
+            data-settings-hub="flat"
             aria-label={subnavBreadcrumb.currentLabel}
             className="hg-settings-subnav flex min-h-0 shrink-0 flex-col overflow-y-auto border-r border-border"
           >
@@ -4624,108 +4606,79 @@ export default function App() {
             </button>
 
             <div className="flex flex-1 flex-col py-1.5">
-              {subnavLevel === "root" ? (
-                <>
+              {accessConfigItems.map((item) => {
+                const Icon = item.icon;
+                const active = view === item.id;
+                return (
                   <button
+                    key={item.id}
                     type="button"
-                    data-settings-drill="access"
-                    className="relative flex h-10 w-full shrink-0 cursor-pointer items-center gap-2.5 px-3.5 text-[13.5px] font-medium text-muted-foreground transition-colors duration-120 hover:bg-accent/60 hover:text-foreground"
-                    onClick={() => {
-                      accessEntryOriginRef.current = "settings";
-                      setView("access-home");
-                    }}
+                    data-settings-tab={item.id}
+                    aria-current={active ? "page" : undefined}
+                    className={`relative flex h-10 w-full shrink-0 cursor-pointer items-center gap-2.5 px-3.5 text-[13.5px] font-medium transition-colors duration-120 ${
+                      active
+                        ? "text-background dark:text-foreground"
+                        : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
+                    }`}
+                    onClick={() => setView(item.id)}
                   >
-                    <Link2 size={ICON_SIZE.md} strokeWidth={ICON_STROKE} className={`relative z-10 ${ICON_CLS.md}`} />
-                    <span className="relative z-10 flex-1 truncate text-left">
-                      {dCopy.nav.menuAccessGroup || dCopy.nav.accessConfigRail}
-                    </span>
-                    <ChevronRight size={ICON_SIZE.sm} strokeWidth={ICON_STROKE} className={`relative z-10 ${ICON_CLS.sm} opacity-65`} />
-                  </button>
-                  <div className="mx-3 my-1.5 border-t border-border" />
-                  {systemConfigItems.map((item) => {
-                    const Icon = item.icon;
-                    const active = view === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        data-settings-tab={item.id}
-                        aria-current={active ? "page" : undefined}
-                        className={`relative flex h-10 w-full shrink-0 cursor-pointer items-center gap-2.5 px-3.5 text-[13.5px] font-medium transition-colors duration-120 ${
-                          active
-                            ? "text-background dark:text-foreground"
-                            : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
-                        }`}
-                        onClick={() => setView(item.id)}
+                    {active && (
+                      <span
+                        className="absolute inset-y-0.5 inset-x-1.5 rounded-[2px] bg-foreground dark:bg-[var(--hg-accent)]/14"
+                        aria-hidden="true"
                       >
-                        {active && (
-                          <span
-                            className="absolute inset-y-0.5 inset-x-1.5 rounded-[2px] bg-foreground dark:bg-[var(--hg-accent)]/14"
-                            aria-hidden="true"
-                          >
-                            <span className="absolute inset-y-0 left-0 w-[3px] bg-[var(--hg-accent)]" />
-                          </span>
-                        )}
-                        <Icon
-                          size={ICON_SIZE.md}
-                          strokeWidth={ICON_STROKE}
-                          className={`relative z-10 ${ICON_CLS.md}`}
-                        />
-                        <span className="relative z-10 truncate">{item.label}</span>
-                        {item.id === "about" && hasUpdateNotice && (
-                          <span
-                            className="relative z-10 ml-auto size-2 shrink-0 rounded-full bg-[var(--hg-accent)]"
-                            aria-hidden="true"
-                          />
-                        )}
-                      </button>
-                    );
-                  })}
-                </>
-              ) : (
-                accessConfigItems.map((item) => {
-                  const Icon = item.icon;
-                  const active = view === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      data-settings-tab={item.id}
-                      aria-current={active ? "page" : undefined}
-                      className={`relative flex h-10 w-full shrink-0 cursor-pointer items-center gap-2.5 px-3.5 text-[13.5px] font-medium transition-colors duration-120 ${
-                        active
-                          ? "text-background dark:text-foreground"
-                          : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
-                      }`}
-                      onClick={() => {
-                        if (item.id === "skills") setSkillScopeJump("");
-                        setView(item.id);
-                      }}
-                    >
-                      {active && (
-                        <span
-                          className="absolute inset-y-0.5 inset-x-1.5 rounded-[2px] bg-foreground dark:bg-[var(--hg-accent)]/14"
-                          aria-hidden="true"
-                        >
-                          <span className="absolute inset-y-0 left-0 w-[3px] bg-[var(--hg-accent)]" />
-                        </span>
-                      )}
-                      <Icon
-                        size={ICON_SIZE.md}
-                        strokeWidth={ICON_STROKE}
-                        className={`relative z-10 ${ICON_CLS.md}`}
+                        <span className="absolute inset-y-0 left-0 w-[3px] bg-[var(--hg-accent)]" />
+                      </span>
+                    )}
+                    <Icon
+                      size={ICON_SIZE.md}
+                      strokeWidth={ICON_STROKE}
+                      className={`relative z-10 ${ICON_CLS.md}`}
+                    />
+                    <span className="relative z-10 truncate">{item.label}</span>
+                  </button>
+                );
+              })}
+              <div className="mx-3 my-1.5 border-t border-border" />
+              {systemConfigItems.map((item) => {
+                const Icon = item.icon;
+                const active = view === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    data-settings-tab={item.id}
+                    aria-current={active ? "page" : undefined}
+                    className={`relative flex h-10 w-full shrink-0 cursor-pointer items-center gap-2.5 px-3.5 text-[13.5px] font-medium transition-colors duration-120 ${
+                      active
+                        ? "text-background dark:text-foreground"
+                        : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
+                    }`}
+                    onClick={() => setView(item.id)}
+                  >
+                    {active && (
+                      <span
+                        className="absolute inset-y-0.5 inset-x-1.5 rounded-[2px] bg-foreground dark:bg-[var(--hg-accent)]/14"
+                        aria-hidden="true"
+                      >
+                        <span className="absolute inset-y-0 left-0 w-[3px] bg-[var(--hg-accent)]" />
+                      </span>
+                    )}
+                    <Icon
+                      size={ICON_SIZE.md}
+                      strokeWidth={ICON_STROKE}
+                      className={`relative z-10 ${ICON_CLS.md}`}
+                    />
+                    <span className="relative z-10 truncate">{item.label}</span>
+                    {item.id === "about" && hasUpdateNotice && (
+                      <span
+                        className="relative z-10 ml-auto size-2 shrink-0 rounded-full bg-[var(--hg-accent)]"
+                        aria-hidden="true"
                       />
-                      <span className="relative z-10 truncate">{item.label}</span>
-                      {item.id === "about" && hasUpdateNotice && (
-                        <span
-                          className="relative z-10 ml-auto size-2 shrink-0 rounded-full bg-[var(--hg-accent)]"
-                          aria-hidden="true"
-                        />
-                      )}
-                    </button>
-                  );
-                })
-              )}
+                    )}
+                  </button>
+                );
+              })}
             </div>
           </nav>
         )}
@@ -7232,14 +7185,6 @@ export default function App() {
                 </section>
               )}
 
-              {(view === "settings-home" || view === "access-home") && (
-                <section
-                  key={view}
-                  data-settings-blank="true"
-                  className="flex h-full w-full flex-1"
-                  aria-hidden="true"
-                />
-              )}
 
               {view === "policy" && (
                 <section
