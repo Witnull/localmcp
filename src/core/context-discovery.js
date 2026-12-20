@@ -286,13 +286,15 @@ export function discoverLocalSkills({
   homedir = os.homedir(),
   primarySkillDir = "",
   customSkillDirs = [],
+  includeStandardProviders = false,
   maxSkillsPreview = 15,
   useCache = false,
   disabledSkills = [],
   pinnedSkills = [],
   includeDisabled = false,
 } = {}) {
-  const primaryPath = path.resolve(primarySkillDir || path.join(homedir, ".agents", "skills"));
+  const explicitPrimary = String(primarySkillDir || "").trim();
+  const primaryPath = path.resolve(explicitPrimary || path.join(homedir, ".agents", "skills"));
   const customDirs = Array.from(
     new Set(
       (Array.isArray(customSkillDirs) ? customSkillDirs : [])
@@ -307,7 +309,7 @@ export function discoverLocalSkills({
   const disabledCacheKey = Array.from(disabledSet).sort().join(",");
   const pinnedCacheKey = pinnedList.join(",");
   const customCacheKey = customDirs.join(path.delimiter);
-  const cacheKey = `${homedir}|${primaryPath}|${customCacheKey}|${maxSkillsPreview}|${includeDisabled ? 1 : 0}|${disabledCacheKey}|${pinnedCacheKey}`;
+  const cacheKey = `${homedir}|${explicitPrimary ? primaryPath : ""}|${includeStandardProviders ? 1 : 0}|${customCacheKey}|${maxSkillsPreview}|${includeDisabled ? 1 : 0}|${disabledCacheKey}|${pinnedCacheKey}`;
   if (useCache) {
     const hit = skillsCache.get(cacheKey);
     if (
@@ -320,13 +322,23 @@ export function discoverLocalSkills({
     }
   }
 
-  const candidates = getStandardSkillCandidates(homedir);
-  const selected = candidates.find((item) => path.relative(item.dir, primaryPath) === "") || {
-    id: "custom",
-    label: "主目录",
-    dir: primaryPath,
-  };
-  if (!candidates.includes(selected)) candidates.push(selected);
+  const candidates = includeStandardProviders ? getStandardSkillCandidates(homedir) : [];
+  let selected = null;
+  if (includeStandardProviders) {
+    selected = candidates.find((item) => path.relative(item.dir, primaryPath) === "") || {
+      id: "custom",
+      label: "主目录",
+      dir: primaryPath,
+    };
+    if (!candidates.includes(selected)) candidates.push(selected);
+  } else if (explicitPrimary) {
+    selected = {
+      id: "custom",
+      label: path.basename(primaryPath) || "Primary",
+      dir: primaryPath,
+    };
+    candidates.push(selected);
+  }
   const directories = [];
   const dirMtimes = [];
   let customCounter = 0;
@@ -499,9 +511,14 @@ export function discoverLocalSkills({
 
   directories.sort((a, b) => b.latestUpdatedAtMs - a.latestUpdatedAtMs || b.skillCount - a.skillCount);
 
-  const primary = directories.find((item) => item.id === selected.id) || {
-    ...selected,
-    path: primaryPath,
+  const fallbackSelected = selected || candidates[0] || {
+    id: "custom",
+    label: customDirs[0] ? path.basename(customDirs[0]) || "Custom" : "Custom",
+    dir: customDirs[0] || primaryPath,
+  };
+  const primary = directories.find((item) => item.id === fallbackSelected.id) || {
+    ...fallbackSelected,
+    path: fallbackSelected.dir || primaryPath,
     skillCount: 0,
     _skills: [],
   };
@@ -523,6 +540,7 @@ export function discoverLocalSkills({
           description: s.description,
           path: s.path,
           dirPath: s.dirPath,
+          sourceLabel: dir.label || s.sourceLabel || "",
           exposed: !disabledSet.has(lowerName),
           pinned: pinnedSet.has(lowerName),
         });
@@ -934,25 +952,61 @@ export function buildServerInstructions({ config, guideRawOverride, peerGateway 
   lines.push("", "Default working practices:", ...defaults.map((d) => `- ${d}`));
 
   if (skills.skills.length > 0) {
-    const previewItems = skills.skills.slice(0, 30);
-    const skillLines = previewItems.map((s) => {
+    const isRouterOrMode = (s) => {
+      const n = String(s?.name || "").trim().toLowerCase();
+      return n === "power-router" || n.endsWith("-mode") || Boolean(s?.pinned);
+    };
+    const routerRank = (s) => {
+      const n = String(s?.name || "").trim().toLowerCase();
+      if (n === "power-router") return 0;
+      if (s?.pinned) return 1;
+      if (n.endsWith("-mode")) return 2;
+      return 3;
+    };
+    const formatSkillLine = (s) => {
       const desc = String(s.description || "").replace(/\s+/g, " ").trim();
-      const shortDesc = desc.length > 120 ? `${desc.slice(0, 117)}...` : desc;
+      const shortDesc = desc.length > 110 ? `${desc.slice(0, 107)}...` : desc;
       return shortDesc ? `- ${s.name}: ${shortDesc}` : `- ${s.name}`;
-    });
-    const activeDirs = (skills.directories || []).filter((d) => Number(d.skillCount || 0) > 0);
-    const dirSummary = activeDirs.map((d) => `${d.label} (${d.skillCount})`).join(", ");
-    const moreNote =
-      skills.skills.length > previewItems.length
-        ? `... (${skills.skills.length - previewItems.length} more skill(s) across ${dirSummary}; call computer_status({ skillQuery: "<keyword>" }) to search all ${skills.skills.length} skills)`
-        : "";
-    lines.push(
-      "",
-      `Local skills (${skills.skills.length} available${dirSummary ? ` in ${dirSummary}` : ""} — check matching skills proactively before acting):`,
-      ...skillLines,
-      ...(moreNote ? [moreNote] : []),
-      `To search skills call computer_status({ skillQuery: "<keyword>" }). To load a skill's SKILL.md and bundled scripts call computer_status({ skillName: "<name>" }).`
-    );
+    };
+    const routers = skills.skills
+      .filter(isRouterOrMode)
+      .sort((a, b) => routerRank(a) - routerRank(b) || a.name.localeCompare(b.name));
+    const activeDirs = (skills.directories || [])
+      .filter((d) => Number(d.skillCount || 0) > 0)
+      .sort((a, b) => a.label.localeCompare(b.label));
+
+    if (routers.length > 0 || skills.skills.length > 15) {
+      const treeLines = activeDirs.map((d) => {
+        const dirSkills = Array.isArray(d.skills) ? d.skills : [];
+        const modeEntry = dirSkills.find((s) => String(s.name || "").toLowerCase().endsWith("-mode"));
+        const routerEntry = dirSkills.find((s) => String(s.name || "").toLowerCase() === "power-router");
+        if (modeEntry) {
+          return `- ${d.label} (${d.skillCount}, mode: ${modeEntry.name})`;
+        }
+        if (routerEntry && d.skillCount === 1) {
+          return `- ${d.label} (router: ${routerEntry.name})`;
+        }
+        if (d.skillCount <= 8) {
+          return `- ${d.label} (${d.skillCount}): ${dirSkills.map((s) => s.name).join(", ")}`;
+        }
+        const previewNames = dirSkills.slice(0, 5).map((s) => s.name).join(", ");
+        return `- ${d.label} (${d.skillCount}): ${previewNames}, ...`;
+      });
+      lines.push(
+        "",
+        `Skill power-router (${skills.skills.length} skills across ${activeDirs.length} tree(s) — route to the matching mode or specialized tree before acting):`,
+        ...(routers.length > 0 ? ["Routers & modes:", ...routers.map(formatSkillLine)] : []),
+        ...(treeLines.length > 0 ? ["Skill trees:", ...treeLines] : []),
+        `To load a router, mode, or skill call computer_status({ skillName: "<name>" }). To search all ${skills.skills.length} skills call computer_status({ skillQuery: "<keyword>" }).`
+      );
+    } else {
+      lines.push(
+        "",
+        `Local skills (${skills.skills.length} available — check matching skills proactively before acting):`,
+        ...skills.skills.map(formatSkillLine),
+        `To search skills call computer_status({ skillQuery: "<keyword>" }). To load a skill's SKILL.md and bundled scripts call computer_status({ skillName: "<name>" }).`
+      );
+    }
   }
 
   return lines.join("\n");

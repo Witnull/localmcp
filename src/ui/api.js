@@ -1969,6 +1969,7 @@ export function createUiRouter({
     const res = discoverLocalSkills({
       homedir: homeDir || os.homedir(),
       primarySkillDir: config.state.primarySkillDir || "",
+      customSkillDirs: config.state.customSkillDirs || [],
       disabledSkills: config.state.disabledSkills || [],
       pinnedSkills: config.state.pinnedSkills || [],
       maxSkillsPreview: 200,

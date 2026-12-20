@@ -249,3 +249,60 @@ test("computer_status supports slim skillQuery search, slim skillName read with 
     await fs.rm(customRoot, { recursive: true, force: true });
   }
 });
+
+test("discoverLocalSkills strips third-party providers by default and buildServerInstructions renders power-router tree", async () => {
+  const { discoverLocalSkills, buildServerInstructions, invalidateDiscoveryCache } = await import(
+    "../../src/core/context-discovery.js"
+  );
+  const fakeHome = await fs.mkdtemp(path.join(os.tmpdir(), "localmcp-home-"));
+  const colRoot = await fs.mkdtemp(path.join(os.tmpdir(), "localmcp-router-"));
+  try {
+    await fs.mkdir(path.join(fakeHome, ".codex", "skills", "impeccable"), { recursive: true });
+    await fs.writeFile(
+      path.join(fakeHome, ".codex", "skills", "impeccable", "SKILL.md"),
+      "---\nname: impeccable\ndescription: Third party codex UI skill\n---\n",
+      "utf8"
+    );
+    await fs.mkdir(path.join(colRoot, "power-router"), { recursive: true });
+    await fs.writeFile(
+      path.join(colRoot, "power-router", "SKILL.md"),
+      "---\nname: power-router\ndescription: Master router to specialized trees\n---\n",
+      "utf8"
+    );
+    await fs.mkdir(path.join(colRoot, "specialized_skills", "usfiscaldata"), { recursive: true });
+    await fs.writeFile(
+      path.join(colRoot, "specialized_skills", "usfiscaldata", "SKILL.md"),
+      "---\nname: usfiscaldata\ndescription: US Treasury fiscal data\n---\n",
+      "utf8"
+    );
+    invalidateDiscoveryCache();
+    const discovered = discoverLocalSkills({ homedir: fakeHome, customSkillDirs: [colRoot] });
+    const names = discovered.skills.map((s) => s.name);
+    assert.ok(names.includes("power-router"));
+    assert.ok(names.includes("usfiscaldata"));
+    assert.equal(names.includes("impeccable"), false);
+
+    const instr = buildServerInstructions({
+      config: {
+        state: {
+          serverName: "LocalMCP",
+          version: "0.2.11",
+          platform: process.platform,
+          allowedRoots: [colRoot],
+          homedir: fakeHome,
+          customSkillDirs: [colRoot],
+          guideFilePath: path.join(fakeHome, "GUIDE.md"),
+        },
+      },
+    });
+    assert.match(instr, /Skill power-router/);
+    assert.match(instr, /Routers & modes:/);
+    assert.match(instr, /- power-router:/);
+    assert.match(instr, /specialized_skills \(1\): usfiscaldata/);
+    assert.equal(instr.includes("impeccable"), false);
+  } finally {
+    await fs.rm(fakeHome, { recursive: true, force: true });
+    await fs.rm(colRoot, { recursive: true, force: true });
+  }
+});
+
