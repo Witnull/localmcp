@@ -4,7 +4,7 @@ const { execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
-const { ensureCloudflaredBinary } = require("./release-bins.cjs");
+const { ensureCloudflaredBinary, ensureCuaDriverBinaries } = require("./release-bins.cjs");
 
 const ROOT_DIR = path.resolve(__dirname, "..", "..");
 const STAGE_DIR = path.join(ROOT_DIR, "dist-tauri-stage");
@@ -91,7 +91,7 @@ async function main() {
   fs.rmSync(path.join(STAGE_DIR, "package-lock.json"), { force: true });
   pruneNodeModules(path.join(STAGE_DIR, "node_modules"));
 
-  // 4. Bundle node and cloudflared into bin/
+  // 4. Bundle node, cloudflared, and cua-driver into bin/
   const binDir = path.join(STAGE_DIR, "bin");
   fs.mkdirSync(binDir, { recursive: true });
 
@@ -119,6 +119,29 @@ async function main() {
       throw new Error(`Failed to bundle cloudflared in CI: ${err?.message || err}`);
     }
     console.warn(`[pack-tauri-runtime] Warning: could not bundle cloudflared: ${err?.message || err}`);
+  }
+
+  try {
+    const cuaBins = await ensureCuaDriverBinaries({ rootDir: ROOT_DIR, platform: process.platform, arch: process.arch });
+    if (!Array.isArray(cuaBins) || cuaBins.length === 0) {
+      throw new Error("cua-driver binaries missing after ensureCuaDriverBinaries");
+    }
+    for (const item of cuaBins) {
+      if (!item?.full || !fs.existsSync(item.full)) {
+        throw new Error(`cua-driver binary path missing: ${item?.name || "unknown"}`);
+      }
+      const cuaDest = path.join(binDir, item.name);
+      fs.copyFileSync(item.full, cuaDest);
+      if (process.platform !== "win32") {
+        fs.chmodSync(cuaDest, 0o755);
+      }
+      console.log(`[pack-tauri-runtime] Bundled ${item.name} from ${item.full}`);
+    }
+  } catch (err) {
+    if (process.env.CI) {
+      throw new Error(`Failed to bundle cua-driver in CI: ${err?.message || err}`);
+    }
+    console.warn(`[pack-tauri-runtime] Warning: could not bundle cua-driver: ${err?.message || err}`);
   }
 
   // 5. Compress stage dir to runtime-bundle.zip

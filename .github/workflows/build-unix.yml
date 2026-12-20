@@ -58,7 +58,7 @@ jobs:
       - name: Build Desktop UI
         run: npm run desktop:ui
 
-      - name: Pack standalone runtime bundle (Node + cloudflared + src)
+      - name: Pack standalone runtime bundle (Node + cloudflared + cua-driver + src)
         run: node desktop/build/pack-tauri-runtime.cjs
 
       - name: Compile standalone LocalMCP binary (Tauri v2)

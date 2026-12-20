@@ -95,7 +95,7 @@ fn run_clean_uninstall(purge_all: bool) {
         let mut lines = vec![
             "Start-Sleep -Milliseconds 700".to_string(),
             format!(
-                "Get-Process -Name node,cloudflared -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -and $_.Path.StartsWith('{}', [StringComparison]::OrdinalIgnoreCase) }} | Stop-Process -Force -ErrorAction SilentlyContinue",
+                "Get-Process -Name node,cloudflared,cua-driver,cua-driver-uia -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -and $_.Path.StartsWith('{}', [StringComparison]::OrdinalIgnoreCase) }} | Stop-Process -Force -ErrorAction SilentlyContinue",
                 rt_str
             ),
             "Remove-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' -Name 'LocalMCP' -ErrorAction SilentlyContinue".to_string(),

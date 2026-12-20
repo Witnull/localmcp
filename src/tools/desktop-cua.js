@@ -289,9 +289,15 @@ const ALLOWED_ACT_TOOLS = new Set([
   "end_session",
 ]);
 
-export function resolveCuaDriverBinary({ binDir = process.env.LOCAL_MCP_BIN_DIR || "" } = {}) {
+export function resolveCuaDriverBinary({
+  binDir = process.env.LOCAL_MCP_BIN_DIR || process.env.LOCALMCP_BIN_DIR || "",
+} = {}) {
   const exeName = process.platform === "win32" ? "cua-driver.exe" : "cua-driver";
   const explicit = String(process.env.LOCAL_MCP_CUA_DRIVER_BIN || "").trim();
+  const pathDirs = String(process.env.PATH || "")
+    .split(path.delimiter)
+    .map((dir) => dir.trim().replace(/^"|"$/g, ""))
+    .filter(Boolean);
   const candidates = [
     explicit,
     binDir ? path.join(binDir, exeName) : "",
@@ -307,6 +313,7 @@ export function resolveCuaDriverBinary({ binDir = process.env.LOCAL_MCP_BIN_DIR 
       : "",
     process.platform === "darwin" ? "/Applications/CuaDriver.app/Contents/MacOS/cua-driver" : "",
     process.platform === "darwin" ? "/Applications/LocalMCP.app/Contents/Resources/bin/cua-driver" : "",
+    ...pathDirs.map((dir) => path.join(dir, exeName)),
   ].filter(Boolean);
 
   for (const candidate of candidates) {
