@@ -465,7 +465,10 @@ async function startBridge() {
           skillMdPath = resolvedOrig;
         } else {
           const targetBase = path.resolve(String(payload?.targetDir || "").trim() || primaryPath);
-          const validBase = allowedRoots.some((root) => path.relative(root, targetBase) === "");
+          const validBase = allowedRoots.some((root) => {
+            const rel = path.relative(root, targetBase);
+            return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel) && !rel.includes(path.sep));
+          });
           if (!validBase) throw new Error("Target folder is not a configured skill folder.");
           const skillDir = path.join(targetBase, cleanName);
           fs.mkdirSync(skillDir, { recursive: true });
@@ -491,11 +494,13 @@ async function startBridge() {
         const rawDir = String(payload?.dirPath || (payload?.path ? path.dirname(String(payload.path)) : "")).trim();
         if (!rawDir) throw new Error("Missing skill directory.");
         const resolvedDir = path.resolve(rawDir);
-        const isDirectChild = allowedRoots.some((root) => {
+        const isAllowedSkillDir = allowedRoots.some((root) => {
           const rel = path.relative(root, resolvedDir);
-          return rel && !rel.startsWith("..") && !path.isAbsolute(rel) && !rel.includes(path.sep);
+          if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) return false;
+          const depth = rel.split(path.sep).length;
+          return depth === 1 || depth === 2;
         });
-        if (!isDirectChild || !fs.existsSync(path.join(resolvedDir, "SKILL.md"))) {
+        if (!isAllowedSkillDir || !fs.existsSync(path.join(resolvedDir, "SKILL.md"))) {
           throw new Error("Refusing to delete: path is not a valid local skill folder.");
         }
         fs.rmSync(resolvedDir, { recursive: true, force: true });

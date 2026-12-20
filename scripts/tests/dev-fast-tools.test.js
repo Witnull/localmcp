@@ -222,6 +222,28 @@ test("computer_status supports slim skillQuery search, slim skillName read with 
     assert.ok(!fullRes.isError);
     assert.equal(fullRes.structuredContent.platform, "win32");
     assert.ok(Array.isArray(fullRes.structuredContent.localSkills.skills));
+
+    // Collection-level folder auto-discovers child packs and skips _archive
+    const colRoot = await fs.mkdtemp(path.join(os.tmpdir(), "localmcp-col-"));
+    try {
+      await fs.mkdir(path.join(colRoot, "pack_a", "alpha-skill"), { recursive: true });
+      await fs.mkdir(path.join(colRoot, "_archive", "old-skill"), { recursive: true });
+      await fs.writeFile(path.join(colRoot, "pack_a", "alpha-skill", "SKILL.md"), "---\nname: alpha-skill\ndescription: Alpha pack skill\n---\nBody\n", "utf8");
+      await fs.writeFile(path.join(colRoot, "_archive", "old-skill", "SKILL.md"), "---\nname: old-skill\ndescription: Archived skill\n---\nBody\n", "utf8");
+      h.config.state.customSkillDirs = [colRoot];
+      const colRes = await h.registry.callTool(
+        { params: { name: "computer_status", arguments: { skillQuery: "alpha" } } },
+        h.ctx
+      );
+      assert.equal(colRes.structuredContent.matches[0]?.name, "alpha-skill");
+      const archRes = await h.registry.callTool(
+        { params: { name: "computer_status", arguments: { skillName: "old-skill" } } },
+        h.ctx
+      );
+      assert.equal(archRes.structuredContent.requestedSkill.found, false);
+    } finally {
+      await fs.rm(colRoot, { recursive: true, force: true });
+    }
   } finally {
     await h.cleanup();
     await fs.rm(customRoot, { recursive: true, force: true });

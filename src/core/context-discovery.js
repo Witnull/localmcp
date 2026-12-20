@@ -327,18 +327,57 @@ export function discoverLocalSkills({
     dir: primaryPath,
   };
   if (!candidates.includes(selected)) candidates.push(selected);
-  customDirs.forEach((dir, idx) => {
-    if (!candidates.some((item) => item.dir && path.relative(item.dir, dir) === "")) {
-      candidates.push({
-        id: `custom-dir-${idx + 1}`,
-        label: path.basename(dir) || dir,
-        dir,
-        isCustomDir: true,
-      });
-    }
-  });
   const directories = [];
   const dirMtimes = [];
+  let customCounter = 0;
+  const pushCustomCandidate = (dirPath, labelOverride = "") => {
+    if (!dirPath) return;
+    if (candidates.some((item) => item.dir && path.relative(item.dir, dirPath) === "")) return;
+    customCounter += 1;
+    candidates.push({
+      id: `custom-dir-${customCounter}`,
+      label: labelOverride || path.basename(dirPath) || dirPath,
+      dir: dirPath,
+      isCustomDir: true,
+    });
+  };
+  for (const dir of customDirs) {
+    let entries = [];
+    try {
+      const st = statSync(dir);
+      dirMtimes.push([dir, st.mtimeMs || 0]);
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    let hasDirectSkills = false;
+    const subPacks = [];
+    for (const entry of entries) {
+      if (entry.name.startsWith(".") || entry.name.startsWith("_")) continue;
+      if (!entry.isDirectory() && !entry.isSymbolicLink()) continue;
+      const childDir = path.join(dir, entry.name);
+      if (existsSync(path.join(childDir, "SKILL.md"))) {
+        hasDirectSkills = true;
+      } else {
+        try {
+          const grandEntries = readdirSync(childDir, { withFileTypes: true });
+          const hasGrandSkill = grandEntries.some(
+            (g) =>
+              !g.name.startsWith(".") &&
+              (g.isDirectory() || g.isSymbolicLink()) &&
+              existsSync(path.join(childDir, g.name, "SKILL.md"))
+          );
+          if (hasGrandSkill) subPacks.push({ dir: childDir, label: entry.name });
+        } catch {}
+      }
+    }
+    if (hasDirectSkills || subPacks.length === 0) {
+      pushCustomCandidate(dir);
+    }
+    for (const pack of subPacks) {
+      pushCustomCandidate(pack.dir, pack.label);
+    }
+  }
   let globalMostRecent = null;
   const realDirMemo = new Map();
   const realSkillMemo = new Map();
