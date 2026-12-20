@@ -53,6 +53,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Separator } from "@/components/ui/separator";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+import { SkillMarkdownView } from "./components/SkillMarkdownView.jsx";
 const QuickGuideModal = lazy(() =>
   import("./QuickGuideModal.jsx").then((m) => ({ default: m.QuickGuideModal }))
 );
@@ -1026,6 +1027,7 @@ function LibraryPage({
       "";
     setSkillEditor({
       mode: "create",
+      viewMode: "edit",
       name: "",
       description: "",
       body: "# Instructions\n\nDescribe when and how the agent should use this skill.\n",
@@ -1043,6 +1045,7 @@ function LibraryPage({
       const resp = await api.invoke("readSkillContent", { path: skill.path });
       setSkillEditor({
         mode: "edit",
+        viewMode: "preview",
         name: resp?.name || skill.name || "",
         description: resp?.description || skill.description || "",
         body: resp?.body ?? "",
@@ -1673,7 +1676,20 @@ function LibraryPage({
               <form
                 onSubmit={handleSaveSkillEditor}
                 onClick={(e) => e.stopPropagation()}
-                className="hg-panel flex max-h-[85vh] w-full max-w-2xl flex-col gap-3.5 overflow-hidden rounded-[4px] border border-border bg-background p-5 shadow-2xl"
+                onKeyDown={(e) => {
+                  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+                    e.preventDefault();
+                    handleSaveSkillEditor();
+                  } else if (e.key === "Escape" && !skillEditor.saving) {
+                    if (skillEditor.viewMode === "edit" && skillEditor.mode === "edit") {
+                      e.preventDefault();
+                      setSkillEditor((prev) => (prev ? { ...prev, viewMode: "preview" } : prev));
+                    } else {
+                      setSkillEditor(null);
+                    }
+                  }
+                }}
+                className="hg-panel flex h-[90vh] w-[94vw] max-w-5xl flex-col gap-3.5 overflow-hidden rounded-[4px] border border-border bg-background p-5 shadow-2xl"
               >
                 <div className="flex items-center justify-between border-b border-border pb-2.5">
                   <div className="flex items-baseline gap-2">
@@ -1771,18 +1787,69 @@ function LibraryPage({
                   />
                 </label>
 
-                <label className="flex min-h-0 flex-1 flex-col gap-1">
-                  <span className="text-[13px] font-medium text-foreground">Instructions (SKILL.md Markdown)</span>
-                  <Textarea
-                    disabled={skillEditor.saving}
-                    value={skillEditor.body}
-                    onChange={(e) =>
-                      setSkillEditor((prev) => (prev ? { ...prev, body: e.target.value } : prev))
-                    }
-                    className="min-h-[220px] flex-1 resize-y font-mono text-[13px] leading-relaxed"
-                    placeholder="# Instructions&#10;&#10;Step-by-step guidance for the agent..."
-                  />
-                </label>
+                <div className="flex min-h-0 flex-1 flex-col gap-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[13px] font-medium text-foreground">Instructions (SKILL.md)</span>
+                      <span className="text-[12px] text-muted-foreground">
+                        {skillEditor.viewMode === "preview"
+                          ? "Double-click anywhere to edit in place"
+                          : "Markdown source · Ctrl+S to save · Esc for preview"}
+                      </span>
+                    </div>
+                    <div className="inline-flex items-center rounded-[3px] border border-border bg-muted/30 p-0.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSkillEditor((prev) => (prev ? { ...prev, viewMode: "preview" } : prev))
+                        }
+                        className={`inline-flex h-7 items-center gap-1.5 rounded-[2px] px-2.5 text-[12.5px] font-medium transition-colors ${
+                          skillEditor.viewMode === "preview"
+                            ? "bg-background text-foreground shadow-xs"
+                            : "text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        <Eye size={13} strokeWidth={ICON_STROKE} />
+                        Preview
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSkillEditor((prev) => (prev ? { ...prev, viewMode: "edit" } : prev))
+                        }
+                        className={`inline-flex h-7 items-center gap-1.5 rounded-[2px] px-2.5 text-[12.5px] font-medium transition-colors ${
+                          skillEditor.viewMode === "edit"
+                            ? "bg-background text-foreground shadow-xs"
+                            : "text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        <Pencil size={13} strokeWidth={ICON_STROKE} />
+                        Edit
+                      </button>
+                    </div>
+                  </div>
+                  {skillEditor.viewMode === "preview" ? (
+                    <SkillMarkdownView
+                      markdown={skillEditor.body}
+                      onDoubleClick={() => {
+                        if (!skillEditor.saving) {
+                          setSkillEditor((prev) => (prev ? { ...prev, viewMode: "edit" } : prev));
+                        }
+                      }}
+                    />
+                  ) : (
+                    <Textarea
+                      autoFocus
+                      disabled={skillEditor.saving}
+                      value={skillEditor.body}
+                      onChange={(e) =>
+                        setSkillEditor((prev) => (prev ? { ...prev, body: e.target.value } : prev))
+                      }
+                      className="min-h-0 flex-1 resize-none font-mono text-[13.5px] leading-relaxed"
+                      placeholder="# Instructions&#10;&#10;Step-by-step guidance for the agent..."
+                    />
+                  )}
+                </div>
 
                 <div className="flex items-center justify-end gap-2 border-t border-border pt-3">
                   <Button
