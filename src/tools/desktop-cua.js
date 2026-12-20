@@ -793,13 +793,19 @@ export function createDesktopCuaTools({ config, auth, getClient = getCuaClient, 
       title: "Act on desktop app",
       description: useLinuxDesktop({ config })
         ? "Focus a Linux desktop window or send foreground keyboard input after inspecting list_tools."
-        : "Execute background UI action on desktop app without stealing focus (inspect target first).",
+        : "Background desktop UI action. Prefer tool='run_steps' with {app,steps:[{click:{role,name}}],observe:{}} to batch & verify in 1 call.",
       inputSchema: {
         type: "object",
         additionalProperties: false,
         properties: {
-          tool: { type: "string" },
-          arguments: { type: "object" },
+          tool: {
+            type: "string",
+            description: "Prefer 'run_steps' to batch actions; also click, type_text, set_value, hotkey, press_key, launch_app.",
+          },
+          arguments: {
+            type: "object",
+            description: "For run_steps: {app|pid, window_id?, steps:[{click|set_value|type_text|hotkey:{role,name,value|element_token}}], observe:{}}.",
+          },
           control_pin: { type: "string" },
         },
         required: ["tool"],
