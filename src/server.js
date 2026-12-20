@@ -7,7 +7,6 @@ import { createAuthService, isTrustedMobileOrigin, verifyUiSessionToken } from "
 import { detectAuthPageLanguage } from "./core/auth-page.js";
 import { createRuntimeConfig } from "./core/config.js";
 import { invalidateDiscoveryCache } from "./core/context-discovery.js";
-import { warmFastSearchIndex } from "./core/fast-search.js";
 import { ASSET_LINKS_PATH, handleAssetLinksRequest } from "./core/assetlinks.js";
 import { FAVICON_ROUTE_PATHS, handleFaviconRequest } from "./core/favicon.js";
 import { renderNotFoundPageHtml } from "./core/not-found-page.js";
@@ -1013,13 +1012,6 @@ httpServer.on("error", (err) => {
 httpServer.listen(config.state.port, config.state.host, () => {
   console.log("LocalMCP ready.");
   void peerTransport.start().catch(() => {});
-  const warmTimer = setTimeout(() => {
-    warmFastSearchIndex({
-      artifactDir: config.state.artifactDir,
-      allowedRoots: config.state.allowedRoots,
-    });
-  }, 50);
-  warmTimer.unref?.();
 });
 
 const shutdown = () => {
