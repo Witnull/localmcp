@@ -166,7 +166,7 @@ test("local desktop serves MCP without a tunnel and rejects foreign HTTP origins
       const statusRes = await client.callTool({ name: "computer_status", arguments: {} });
       assert.ok(!statusRes.isError);
       const listRes = await client.listTools();
-      assert.equal(listRes.tools.length, process.platform === "win32" ? 16 : 15);
+      assert.equal(listRes.tools.length, process.platform === "win32" ? 17 : 16);
       assert.ok(listRes.tools.some(t => t.name === "batch_search"));
       assert.ok(listRes.tools.some(t => t.name === "git_status_diff"));
     } finally { await client.close(); }
@@ -247,7 +247,7 @@ test("ChatGPT secret-key mode strips mixed-auth securitySchemes while blocking u
     });
     assert.equal(listClassic.status, 200);
     const toolsClassic = (await listClassic.json()).result.tools;
-    const expectedPlatformToolCount = process.platform === "win32" ? 16 : 15;
+    const expectedPlatformToolCount = process.platform === "win32" ? 17 : 16;
     assert.equal(toolsClassic.length, expectedPlatformToolCount);
     assert.equal(toolsClassic.some(tool => tool.name === "run_powershell"), process.platform === "win32");
     assert.ok(toolsClassic.every(tool => tool._meta?.securitySchemes === undefined));
@@ -818,7 +818,7 @@ test("transport caller identification via Mcp-Session-Id/query/header, audit log
     const tools = (await listRes.json()).result.tools;
     assert.ok(JSON.stringify(tools).length < 16000);
     const statusTool = tools.find((item) => item.name === "computer_status");
-    assert.deepEqual(Object.keys(statusTool.inputSchema.properties), ["includeSkillDetails"]);
+    assert.deepEqual(Object.keys(statusTool.inputSchema.properties), []);
     const batchSearchTool = tools.find((item) => item.name === "batch_search");
     assert.ok(batchSearchTool?.inputSchema?.properties?.queries);
     const applyEditsTool = tools.find((item) => item.name === "apply_edits");

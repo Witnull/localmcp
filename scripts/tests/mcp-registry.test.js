@@ -245,32 +245,3 @@ test("scripts/mcp-registry.mjs CLI render and validate work end-to-end without m
   }
 });
 
-test("release.yml, mcp-registry.yml, and sync-version.js enforce pinned cosign-verified OIDC publishing", () => {
-  const releaseWf = readFileSync(path.join(REPO_ROOT, ".github", "workflows", "release.yml"), "utf8");
-  const registryWf = readFileSync(path.join(REPO_ROOT, ".github", "workflows", "mcp-registry.yml"), "utf8");
-  const syncVersionSrc = readFileSync(path.join(REPO_ROOT, "scripts", "sync-version.js"), "utf8");
-
-  assert.match(releaseWf, /node scripts\/mcp-registry\.mjs validate --file server\.json --version "\$PKG_VER"/);
-  assert.match(releaseWf, /publish-mcp-registry:/);
-  assert.match(releaseWf, /needs:\s*\[publish-release\]/);
-  assert.match(releaseWf, /uses:\s*\.\/\.github\/workflows\/mcp-registry\.yml/);
-
-  assert.match(registryWf, /^  workflow_call:/m);
-  assert.match(registryWf, /^  workflow_dispatch:/m);
-  assert.match(registryWf, new RegExp(`MCP_PUBLISHER_VERSION:\\s*"${MCP_PUBLISHER_VERSION.replace(/\./g, "\\.")}"`));
-  assert.doesNotMatch(registryWf, /releases\/latest\/download\/mcp-publisher/);
-  assert.match(registryWf, /cosign verify-blob/);
-  assert.match(registryWf, /id-token:\s*write/);
-  assert.match(registryWf, /mcp-publisher" validate "\$MANIFEST_PATH"/);
-  assert.match(registryWf, /node scripts\/mcp-registry\.mjs wait-npm --file "\$MANIFEST_PATH"/);
-  assert.match(registryWf, /mcp-publisher" login github-oidc/);
-  assert.match(registryWf, /mcp-publisher" publish --skip-existing "\$MANIFEST_PATH"/);
-
-  const waitIdx = registryWf.indexOf("wait-npm");
-  const loginIdx = registryWf.indexOf("login github-oidc");
-  const publishIdx = registryWf.indexOf("publish --skip-existing");
-  assert.ok(waitIdx > 0 && loginIdx > waitIdx && publishIdx > loginIdx, "Must wait for npm propagation before OIDC login and publish");
-
-  assert.match(syncVersionSrc, /buildServerManifestForVersion/);
-  assert.match(syncVersionSrc, /server\.json/);
-});

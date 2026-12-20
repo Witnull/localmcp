@@ -115,36 +115,28 @@ test("createToolRegistry lazy-loads Ajv, MCP SDK, and getAgentHub on first use",
     const authCtx = { kind: "secret-key", scope: "local.control" };
     // Listing descriptors & hashing must not trigger getAgentHub or roomService
     const list = registry.descriptorsFor(authCtx);
-    assert.ok(list.length >= 20);
+    assert.equal(list.length, process.platform === "win32" ? 17 : 16);
     assert.ok(registry.computeToolsHash(authCtx).length === 16);
     assert.equal(hubLoadedCount, 0);
     assert.equal(roomServiceLoadedCount, 0);
 
     // First callTool triggers lazy Ajv validation and catches invalid schema args
     const invalidRes = await registry.callTool(
-      { params: { name: "agent_list", arguments: { unknown_bad_prop: 123 } } },
+      { params: { name: "computer_status", arguments: { unknown_bad_prop: 123 } } },
       authCtx
     );
     assert.equal(invalidRes.isError, true);
     assert.match(invalidRes.content?.[0]?.text || "", /unknown property 'unknown_bad_prop'/);
     assert.equal(hubLoadedCount, 0, "schema validation failure must happen before loading agentHub");
 
-    // Valid call triggers getAgentHub exactly once
+    // Valid call on computer_status does not eagerly load agentHub or roomService
     const validRes = await registry.callTool(
-      { params: { name: "agent_list", arguments: {} } },
+      { params: { name: "computer_status", arguments: {} } },
       authCtx
     );
     assert.equal(validRes.isError, undefined);
-    assert.equal(hubLoadedCount, 1);
+    assert.equal(hubLoadedCount, 0);
     assert.equal(roomServiceLoadedCount, 0);
-
-    // Calling agent_list with room_id triggers ensureRoomService lazily
-    const roomRes = await registry.callTool(
-      { params: { name: "agent_list", arguments: { room_id: "r-demo" } } },
-      authCtx
-    );
-    assert.equal(roomRes.isError, undefined);
-    assert.equal(roomServiceLoadedCount, 1);
 
     // createStatelessMcpServer lazily loads @modelcontextprotocol/sdk
     const mcpServer = await registry.createStatelessMcpServer(authCtx, { includeInstructions: false });
@@ -196,7 +188,10 @@ test("isolated src/server.js lazy-loads agentHub, uiRouter, and preserves /healt
     });
     assert.equal(listRes.status, 200);
     const listJson = await listRes.json();
-    assert.ok(Array.isArray(listJson.result?.tools) && listJson.result.tools.length >= 20);
+    assert.ok(
+      Array.isArray(listJson.result?.tools) &&
+        listJson.result.tools.length === (process.platform === "win32" ? 17 : 16)
+    );
 
     // 2. /__local_admin/reload works cleanly
     const reloadRes = await fetch(`http://127.0.0.1:${port}/__local_admin/reload`, {
