@@ -78,7 +78,7 @@ if (isMain) {
       process.exit(1);
     }
     runStep("Syntax & version check", ["scripts/check.js"]);
-    runStep("Curated 16-tool & security tests", ["--test", "scripts/tests/dev-fast-tools.test.js"]);
+    runStep("Curated 17-tool & security tests", ["--test", "scripts/tests/dev-fast-tools.test.js"]);
     console.log("[pre-push] All checks passed.");
   }
 }

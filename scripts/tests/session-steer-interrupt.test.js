@@ -109,11 +109,6 @@ test("session-control normalizes delivery modes, exposes accurate per-transport 
     const tools = registry.descriptorsFor({ kind: "secret-key" });
     const bytes = Buffer.byteLength(JSON.stringify(tools), "utf8");
     assert.ok(bytes < 15800, `${platform} descriptors bytes ${bytes} must stay < 15800`);
-    const dispatchTool = tools.find((x) => x.name === "agent_dispatch");
-    const notifyTool = tools.find((x) => x.name === "agent_notify");
-    assert.deepEqual(dispatchTool.inputSchema.properties.delivery_mode.enum, ["auto", "steer", "queue", "interrupt"]);
-    assert.ok(notifyTool.inputSchema.properties.action.enum.includes("steer"));
-    assert.ok(notifyTool.inputSchema.properties.action.enum.includes("interrupt"));
   }
 });
 

@@ -94,21 +94,21 @@ test("discoverLocalSkills head-reads frontmatter including >4KB fallback and inv
     const longMd = `---\nname: long-frontmatter-skill\npad: "${longPad}"\ndescription: Parsed past 4KB boundary\n---\n\n# Body\n`;
     writeFileSync(path.join(longFmDir, "SKILL.md"), longMd, "utf8");
 
-    const first = discoverLocalSkills({ homedir: fakeHome, useCache: true });
+    const first = discoverLocalSkills({ homedir: fakeHome, includeStandardProviders: true, useCache: true });
     const shortItem = first.skills.find((s) => s.name === "short-skill");
     const longItem = first.skills.find((s) => s.name === "long-frontmatter-skill");
     assert.equal(shortItem?.description, "Fast head read test");
     assert.equal(longItem?.description, extractSkillDescription(longMd));
 
     // Cached second call returns identical result
-    const cached = discoverLocalSkills({ homedir: fakeHome, useCache: true });
+    const cached = discoverLocalSkills({ homedir: fakeHome, includeStandardProviders: true, useCache: true });
     assert.equal(cached.skills.length, 2);
 
     // Adding a new skill updates directory mtime and invalidates cache
     const addedDir = path.join(skillsRoot, "added-skill");
     mkdirSync(addedDir, { recursive: true });
     writeFileSync(path.join(addedDir, "SKILL.md"), "---\nname: added-skill\ndescription: Newly added\n---\n", "utf8");
-    const refreshed = discoverLocalSkills({ homedir: fakeHome, useCache: true });
+    const refreshed = discoverLocalSkills({ homedir: fakeHome, includeStandardProviders: true, useCache: true });
     assert.equal(refreshed.skills.length, 3);
     assert.equal(refreshed.skills.find((s) => s.name === "added-skill")?.description, "Newly added");
   } finally {
@@ -125,6 +125,7 @@ test("RuntimeManager.discoverLocalTools caches, deduplicates in-flight calls, an
     const s1 = path.join(fakeHome, ".agents", "skills", "alpha-skill");
     mkdirSync(s1, { recursive: true });
     writeFileSync(path.join(s1, "SKILL.md"), "---\nname: alpha-skill\ndescription: Alpha\n---\n", "utf8");
+    manager.settings.primarySkillDir = path.join(fakeHome, ".agents", "skills");
 
     let internalCalls = 0;
     const origInternal = manager._discoverLocalToolsInternal.bind(manager);
