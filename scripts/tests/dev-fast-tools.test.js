@@ -38,14 +38,14 @@ async function makeHarness({ allowWrites = true, allowShell = true, roots = [REP
   };
 }
 
-test("curated registry exposes 16 tools within schema budget and hygiene rules", async () => {
+test("curated registry exposes 17 tools within schema budget and hygiene rules", async () => {
   const h = await makeHarness();
   try {
     const tools = h.registry.descriptorsFor(h.ctx);
-    assert.equal(tools.length, 16, `Expected 16 tools, got ${tools.length}: ${tools.map((t) => t.name).join(", ")}`);
+    assert.equal(tools.length, 17, `Expected 17 tools, got ${tools.length}: ${tools.map((t) => t.name).join(", ")}`);
     const names = tools.map((t) => t.name);
     for (const expected of [
-      "computer_status", "list_directory", "batch_search", "read_slices",
+      "computer_status", "skill_lookup", "list_directory", "batch_search", "read_slices",
       "quick_outline", "apply_edits", "write_file", "transfer_file",
       "run_checks", "git_status_diff", "run_powershell", "expose_port",
       "take_screenshot", "open_target", "desktop_inspect", "desktop_act",
@@ -53,7 +53,7 @@ test("curated registry exposes 16 tools within schema budget and hygiene rules",
       assert.ok(names.includes(expected), `Missing curated tool: ${expected}`);
     }
     const bytes = Buffer.byteLength(JSON.stringify(tools), "utf8");
-    console.log(`[metric] 16-tool schema payload: ${bytes} bytes (budget < 15800B)`);
+    console.log(`[metric] 17-tool schema payload: ${bytes} bytes (budget < 15800B)`);
     assert.ok(bytes < 15800, `Schema payload ${bytes}B exceeds 15800B budget`);
     for (const t of tools) {
       assert.equal(t.inputSchema.additionalProperties, false, `${t.name} must set additionalProperties: false`);
@@ -183,7 +183,7 @@ test("community milestone popup is permanently disabled", () => {
   assert.equal(state.qqGroup, "");
 });
 
-test("computer_status supports slim skillQuery search, slim skillName read with bundledFiles, and full default status", async () => {
+test("skill_lookup supports top-5 query, name read with bundledFiles, and compact catalog; computer_status returns host status", async () => {
   const customRoot = await fs.mkdtemp(path.join(os.tmpdir(), "localmcp-skills-"));
   const skillDir = path.join(customRoot, "eda-check");
   await fs.mkdir(path.join(skillDir, "scripts"), { recursive: true });
@@ -197,23 +197,31 @@ test("computer_status supports slim skillQuery search, slim skillName read with 
   h.config.state.customSkillDirs = [customRoot];
   try {
     const queryRes = await h.registry.callTool(
-      { params: { name: "computer_status", arguments: { skillQuery: "check csv missingness" } } },
+      { params: { name: "skill_lookup", arguments: { query: "check csv missingness" } } },
       h.ctx
     );
     assert.ok(!queryRes.isError);
-    assert.equal(queryRes.structuredContent.platform, undefined, "skillQuery should return a slim payload");
+    assert.equal(queryRes.structuredContent.platform, undefined, "skill_lookup query should return a slim payload");
     assert.equal(queryRes.structuredContent.matches[0]?.name, "eda-check");
 
     const readRes = await h.registry.callTool(
-      { params: { name: "computer_status", arguments: { skillName: "edacheck" } } },
+      { params: { name: "skill_lookup", arguments: { name: "edacheck" } } },
       h.ctx
     );
     assert.ok(!readRes.isError);
-    assert.equal(readRes.structuredContent.platform, undefined, "skillName should return a slim payload");
+    assert.equal(readRes.structuredContent.platform, undefined, "skill_lookup name should return a slim payload");
     assert.equal(readRes.structuredContent.requestedSkill.found, true);
     assert.equal(readRes.structuredContent.requestedSkill.name, "eda-check");
     assert.match(readRes.structuredContent.requestedSkill.content.text, /EDA Check/);
     assert.deepEqual(readRes.structuredContent.requestedSkill.bundledFiles, ["scripts/profile.py"]);
+
+    const catRes = await h.registry.callTool(
+      { params: { name: "skill_lookup", arguments: {} } },
+      h.ctx
+    );
+    assert.ok(!catRes.isError);
+    assert.ok(Array.isArray(catRes.structuredContent.catalog));
+    assert.equal(catRes.structuredContent.skills, undefined, "catalog should not dump all skills");
 
     const fullRes = await h.registry.callTool(
       { params: { name: "computer_status", arguments: {} } },
@@ -233,13 +241,13 @@ test("computer_status supports slim skillQuery search, slim skillName read with 
       await fs.writeFile(path.join(colRoot, "_archive", "old-skill", "SKILL.md"), "---\nname: old-skill\ndescription: Archived skill\n---\nBody\n", "utf8");
       h.config.state.customSkillDirs = [colRoot];
       const colRes = await h.registry.callTool(
-        { params: { name: "computer_status", arguments: { skillQuery: "alpha" } } },
+        { params: { name: "skill_lookup", arguments: { query: "alpha" } } },
         h.ctx
       );
       assert.equal(colRes.structuredContent.matches[0]?.name, "alpha-skill");
-      assert.ok(colRes.structuredContent.matches.length <= 5, "skillQuery should return at most top 5");
+      assert.ok(colRes.structuredContent.matches.length <= 5, "skill_lookup query should return at most top 5");
       const archRes = await h.registry.callTool(
-        { params: { name: "computer_status", arguments: { skillName: "old-skill" } } },
+        { params: { name: "skill_lookup", arguments: { name: "old-skill" } } },
         h.ctx
       );
       assert.equal(archRes.structuredContent.requestedSkill.found, false);
@@ -303,6 +311,7 @@ test("discoverLocalSkills strips third-party providers by default and buildServe
     assert.match(instr, /Routers & modes:/);
     assert.match(instr, /- power-router:/);
     assert.match(instr, /specialized_skills \(1\): usfiscaldata/);
+    assert.match(instr, /skill_lookup\(\{ name:/);
     assert.equal(instr.includes("impeccable"), false);
   } finally {
     await fs.rm(fakeHome, { recursive: true, force: true });

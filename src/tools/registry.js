@@ -29,6 +29,7 @@ function summarizeAuditArgs(toolName, args) {
   }
   if (typeof args.pattern === "string" && args.pattern.trim()) detailParts.push("pattern=" + clip(args.pattern, 60));
   if (typeof args.query === "string" && args.query.trim()) detailParts.push("query=" + clip(args.query, 80));
+  if (toolName === "skill_lookup" && typeof args.name === "string" && args.name.trim()) detailParts.push("name=" + clip(args.name, 80));
   if (typeof args.content === "string" && args.content.trim() && toolName === "search_files") detailParts.push("content=" + clip(args.content, 60));
   if (Array.isArray(args.queries) && args.queries.length) {
     const qPreview = args.queries.slice(0, 3).map((q) => `${q?.type || "?"}:${clip(q?.pattern || "", 32)}`).join(", ");
@@ -122,9 +123,10 @@ export function createToolRegistry({
   }
 
   // Deterministic ordering keeps LLM prompt caches stable across stateless requests.
-  // Curated 16-tool Windows dev & UI toolset (batched agy-fast core + git_status_diff).
+  // Curated 17-tool Windows dev & UI toolset (batched agy-fast core + skill_lookup + git_status_diff).
   const orderedNames = [
     "computer_status",
+    "skill_lookup",
     "list_directory",
     "batch_search",
     "read_slices",

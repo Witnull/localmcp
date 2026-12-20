@@ -997,14 +997,14 @@ export function buildServerInstructions({ config, guideRawOverride, peerGateway 
         `Skill power-router (${skills.skills.length} skills across ${activeDirs.length} tree(s) — route to the matching mode or specialized tree before acting):`,
         ...(routers.length > 0 ? ["Routers & modes:", ...routers.map(formatSkillLine)] : []),
         ...(treeLines.length > 0 ? ["Skill trees:", ...treeLines] : []),
-        `To load a router, mode, or skill call computer_status({ skillName: "<name>" }). To search all ${skills.skills.length} skills call computer_status({ skillQuery: "<keyword>" }).`
+        `To load a router, mode, or skill call skill_lookup({ name: "<name>" }). To search all ${skills.skills.length} skills call skill_lookup({ query: "<keyword>" }).`
       );
     } else {
       lines.push(
         "",
         `Local skills (${skills.skills.length} available — check matching skills proactively before acting):`,
         ...skills.skills.map(formatSkillLine),
-        `To search skills call computer_status({ skillQuery: "<keyword>" }). To load a skill's SKILL.md and bundled scripts call computer_status({ skillName: "<name>" }).`
+        `To search skills call skill_lookup({ query: "<keyword>" }). To load a skill's SKILL.md and bundled scripts call skill_lookup({ name: "<name>" }).`
       );
     }
   }

@@ -921,22 +921,129 @@ export function createSystemTools({
     });
   };
 
+  const buildSkillCatalog = (rawSkills) => {
+    const catalog = rawSkills.directories
+      .filter((d) => Number(d.skillCount || 0) > 0)
+      .map((d) => {
+        const dirSkills = Array.isArray(d.skills) ? d.skills : [];
+        const modeSkill = dirSkills.find((s) => String(s.name || "").toLowerCase().endsWith("-mode"));
+        return {
+          tree: d.label,
+          skillCount: d.skillCount,
+          ...(modeSkill ? { mode: modeSkill.name } : {}),
+        };
+      });
+    const routersAndModes = rawSkills.skills
+      .filter((s) => {
+        const n = String(s.name || "").toLowerCase();
+        return n === "power-router" || n.endsWith("-mode") || Boolean(s.pinned);
+      })
+      .map((s) => s.name);
+    return { catalog, routersAndModes };
+  };
+
   return [
     {
       name: "computer_status",
       title: "Computer status",
-      description: "Return host status, allowed roots, capabilities, GUIDE, and skills (pass skillQuery to search or skillName to read SKILL.md).",
+      description: "Return host status, allowed roots, capabilities, and GUIDE.",
       inputSchema: {
         type: "object",
-        properties: {
-          includeSkillDetails: { type: "boolean" },
-          skillName: { type: "string", description: "Enabled skill name to read its SKILL.md and bundled files." },
-          skillQuery: { type: "string", description: "Keyword filter to search enabled skills by name or description." },
-        },
+        properties: {},
         additionalProperties: false,
       },
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true },
       _meta: toolMeta("Checking LocalMCP status", "LocalMCP status ready"),
+      async handler(_args, { authContext }) {
+        auth.requireReadAuth(authContext);
+        const rawSkills = discoverLocalSkills({
+          primarySkillDir: config.state.primarySkillDir,
+          customSkillDirs: config.state.customSkillDirs || [],
+          disabledSkills: config.state.disabledSkills || [],
+          pinnedSkills: config.state.pinnedSkills || [],
+          useCache: true,
+        });
+        const guide = loadGuideState(config.state.guideFilePath);
+        const { catalog, routersAndModes } = buildSkillCatalog(rawSkills);
+        const localSkills = {
+          totalCount: rawSkills.skills.length,
+          routersAndModes,
+          catalog,
+          mostRecentSkill: rawSkills.mostRecentSkill,
+        };
+        const mcpRuntime = buildRuntime(authContext);
+        const unifiedUpdate = getUnifiedUpdateStatus({ config, agentHub });
+        const upgradeSummary = unifiedUpdate.updateInfo;
+        const justUpdated = consumeJustUpdatedForMcp({ config });
+        const shellInfo = resolveActiveShellInfo(config.state);
+        const payload = {
+          name: config.state.serverName,
+          deviceId: config.state.deviceId || "",
+          version: config.state.version,
+          platform: config.state.platform,
+          platformLabel: platformLabel(config.state.platform),
+          arch: process.arch,
+          hostname: os.hostname(),
+          cwd: config.state.cwd,
+          allowedRoots: config.state.allowedRoots,
+          defaultShell: shellInfo.defaultShell,
+          activeShell: shellInfo.activeShell,
+          shellVersion: shellInfo.shellVersion,
+          capabilities: config.getCapabilities(),
+          guide: {
+            path: guide.path,
+            exists: guide.exists,
+            rules: guide.rules,
+            ...(Number.isFinite(guide.totalRules) ? { totalRules: guide.totalRules } : {}),
+            ...(guide.truncated ? { truncated: true } : {}),
+            ...(guide.error ? { error: guide.error } : {}),
+          },
+          localSkills,
+          mcpRuntime,
+          update: {
+            state: unifiedUpdate.state,
+            policy: unifiedUpdate.policy,
+            autoUpdate: upgradeSummary.autoUpdate,
+            notifyAgentOnUpdate: unifiedUpdate.notifyAgentOnUpdate,
+            lastNotifiedVersion: unifiedUpdate.lastNotifiedVersion,
+            activeTaskCount: unifiedUpdate.activeTaskCount,
+            justUpdated,
+            currentVersion: upgradeSummary.currentVersion,
+            latestVersion: upgradeSummary.latestVersion,
+            updateType: upgradeSummary.updateType,
+            requiresRestart: upgradeSummary.requiresRestart,
+            summary: upgradeSummary.summary,
+            highlights: upgradeSummary.highlights,
+            urgency: upgradeSummary.urgency,
+            publishedAt: upgradeSummary.publishedAt,
+            releaseUrl: upgradeSummary.releaseUrl,
+            hasUpdate: upgradeSummary.hasUpdate,
+            readyToApply: upgradeSummary.readyToApply,
+            updateMode: upgradeSummary.updateMode,
+            notes: upgradeSummary.notes,
+            checkedAt: upgradeSummary.checkedAt,
+          },
+          caller: authContext?.caller || null,
+          hints: buildDefaultHints(config.state.platform, config.state.uiLanguage || "auto", shellInfo),
+          uptimeSeconds: Math.round(process.uptime()),
+        };
+        return okResult(JSON.stringify(payload), payload);
+      },
+    },
+    {
+      name: "skill_lookup",
+      title: "Skill lookup",
+      description: "Search top-5 local skills by query, read a skill's SKILL.md by name, or list the compact skill catalog.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          name: { type: "string", description: "Skill name to read its SKILL.md and bundled files." },
+          query: { type: "string", description: "Keywords to rank top-5 matching local skills." },
+        },
+        additionalProperties: false,
+      },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true },
+      _meta: toolMeta("Looking up local skills", "Skill lookup ready"),
       async handler(args, { authContext }) {
         auth.requireReadAuth(authContext);
         const rawSkills = discoverLocalSkills({
@@ -1061,7 +1168,7 @@ export function createSystemTools({
           });
         };
 
-        const requestedSkillName = String(args?.skillName || "").trim();
+        const requestedSkillName = String(args?.name || "").trim();
         if (requestedSkillName) {
           const reqLower = requestedSkillName.toLowerCase();
           const reqSlug = normSlug(requestedSkillName);
@@ -1102,7 +1209,7 @@ export function createSystemTools({
           return okResult(JSON.stringify(skillPayload), skillPayload);
         }
 
-        const skillQuery = String(args?.skillQuery || "").trim();
+        const skillQuery = String(args?.query || "").trim();
         if (skillQuery) {
           const matches = rankSkills(skillQuery, 5);
           const searchPayload = {
@@ -1114,88 +1221,13 @@ export function createSystemTools({
           return okResult(JSON.stringify(searchPayload), searchPayload);
         }
 
-        const guide = loadGuideState(config.state.guideFilePath);
-        const catalog = rawSkills.directories
-          .filter((d) => Number(d.skillCount || 0) > 0)
-          .map((d) => {
-            const dirSkills = Array.isArray(d.skills) ? d.skills : [];
-            const modeSkill = dirSkills.find((s) => String(s.name || "").toLowerCase().endsWith("-mode"));
-            return {
-              tree: d.label,
-              skillCount: d.skillCount,
-              ...(modeSkill ? { mode: modeSkill.name } : {}),
-            };
-          });
-        const routersAndModes = rawSkills.skills
-          .filter((s) => {
-            const n = String(s.name || "").toLowerCase();
-            return n === "power-router" || n.endsWith("-mode") || Boolean(s.pinned);
-          })
-          .map((s) => s.name);
-        const localSkills = {
-          totalCount: rawSkills.skills.length,
+        const { catalog, routersAndModes } = buildSkillCatalog(rawSkills);
+        const catalogPayload = {
+          totalSkills: rawSkills.skills.length,
           routersAndModes,
           catalog,
-          ...(args?.includeSkillDetails ? { skills: rawSkills.skills } : {}),
-          mostRecentSkill: rawSkills.mostRecentSkill,
         };
-        const mcpRuntime = buildRuntime(authContext);
-        const unifiedUpdate = getUnifiedUpdateStatus({ config, agentHub });
-        const upgradeSummary = unifiedUpdate.updateInfo;
-        const justUpdated = consumeJustUpdatedForMcp({ config });
-        const shellInfo = resolveActiveShellInfo(config.state);
-        const payload = {
-          name: config.state.serverName,
-          deviceId: config.state.deviceId || "",
-          version: config.state.version,
-          platform: config.state.platform,
-          platformLabel: platformLabel(config.state.platform),
-          arch: process.arch,
-          hostname: os.hostname(),
-          cwd: config.state.cwd,
-          allowedRoots: config.state.allowedRoots,
-          defaultShell: shellInfo.defaultShell,
-          activeShell: shellInfo.activeShell,
-          shellVersion: shellInfo.shellVersion,
-          capabilities: config.getCapabilities(),
-          guide: {
-            path: guide.path,
-            exists: guide.exists,
-            rules: guide.rules,
-            ...(Number.isFinite(guide.totalRules) ? { totalRules: guide.totalRules } : {}),
-            ...(guide.truncated ? { truncated: true } : {}),
-            ...(guide.error ? { error: guide.error } : {}),
-          },
-          localSkills,
-          mcpRuntime,
-          update: {
-            state: unifiedUpdate.state,
-            policy: unifiedUpdate.policy,
-            autoUpdate: upgradeSummary.autoUpdate,
-            notifyAgentOnUpdate: unifiedUpdate.notifyAgentOnUpdate,
-            lastNotifiedVersion: unifiedUpdate.lastNotifiedVersion,
-            activeTaskCount: unifiedUpdate.activeTaskCount,
-            justUpdated,
-            currentVersion: upgradeSummary.currentVersion,
-            latestVersion: upgradeSummary.latestVersion,
-            updateType: upgradeSummary.updateType,
-            requiresRestart: upgradeSummary.requiresRestart,
-            summary: upgradeSummary.summary,
-            highlights: upgradeSummary.highlights,
-            urgency: upgradeSummary.urgency,
-            publishedAt: upgradeSummary.publishedAt,
-            releaseUrl: upgradeSummary.releaseUrl,
-            hasUpdate: upgradeSummary.hasUpdate,
-            readyToApply: upgradeSummary.readyToApply,
-            updateMode: upgradeSummary.updateMode,
-            notes: upgradeSummary.notes,
-            checkedAt: upgradeSummary.checkedAt,
-          },
-          caller: authContext?.caller || null,
-          hints: buildDefaultHints(config.state.platform, config.state.uiLanguage || "auto", shellInfo),
-          uptimeSeconds: Math.round(process.uptime()),
-        };
-        return okResult(JSON.stringify(payload), payload);
+        return okResult(JSON.stringify(catalogPayload), catalogPayload);
       },
     },
     {
