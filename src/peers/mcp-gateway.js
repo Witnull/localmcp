@@ -43,7 +43,7 @@ const HOP_BY_HOP_HEADERS = new Set([
 function sendGatewayJson(res, statusCode, payload, extraHeaders = {}) {
   const managedCors = res?._lmcpUiCorsManaged ? res._lmcpUiHeaders || {} : null;
   const headers = {
-    ...(managedCors ? managedCors : corsHeaders()),
+    ...(managedCors || {}),
     "content-type": "application/json; charset=utf-8",
     ...extraHeaders,
   };

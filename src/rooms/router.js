@@ -22,8 +22,15 @@ export function createRoomsHttpHandler({ roomService, sendJson, readJsonBody }) 
     // Inbound webhook endpoint supports trigger-level token auth even without UI cookie
     const webhookMatch = pathname.match(/^\/api\/ui\/rooms\/([^/]+)\/webhooks\/([^/]+)$/);
     if (webhookMatch && req.method === "POST") {
-      const roomId = decodeURIComponent(webhookMatch[1]);
-      const triggerId = decodeURIComponent(webhookMatch[2]);
+      let roomId;
+      let triggerId;
+      try {
+        roomId = decodeURIComponent(webhookMatch[1]);
+        triggerId = decodeURIComponent(webhookMatch[2]);
+      } catch {
+        sendJson(res, 400, { ok: false, error: "Invalid webhook path encoding." });
+        return true;
+      }
       const body = await readJsonBody(req).catch(() => ({}));
       const token = String(url.searchParams.get("token") || "").trim();
       const result = await roomService.handleInboundWebhook(roomId, triggerId, {

@@ -14,21 +14,61 @@ const SECURITY_HEADERS = {
   "Cache-Control": "no-store",
 };
 
-function peerCorsHeaders() {
-  return {
-    "Access-Control-Allow-Origin": "*",
+function isAllowedPeerOrigin(rawOrigin, req, config) {
+  const origin = String(rawOrigin || "").trim();
+  if (!origin || origin.toLowerCase() === "null") return false;
+  if (isTrustedMobileOrigin(origin)) return true;
+  try {
+    const parsed = new URL(origin);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+    if (config?.state?.publicMcpUrl) {
+      try {
+        if (new URL(config.state.publicMcpUrl).origin.toLowerCase() === parsed.origin.toLowerCase()) {
+          return true;
+        }
+      } catch {}
+    }
+    const originHost = parsed.host.toLowerCase();
+    const reqHost = String(req?.headers?.host || "").trim().toLowerCase();
+    if (originHost && reqHost && originHost === reqHost) return true;
+    if (!config?.state?.publicMcpUrl) {
+      const fwdHost = String(req?.headers?.["x-forwarded-host"] || "").split(",")[0].trim().toLowerCase();
+      const remoteAddr = String(req?.socket?.remoteAddress || "");
+      const isSocketLoopback = remoteAddr === "127.0.0.1" || remoteAddr === "::1" || remoteAddr === "::ffff:127.0.0.1";
+      if (isSocketLoopback && fwdHost && /^[a-z0-9.\-:\[\]]+$/i.test(fwdHost) && originHost === fwdHost) {
+        return true;
+      }
+    }
+  } catch {}
+  return false;
+}
+
+function peerCorsHeaders(req = null, config = null, { isPreflight = false } = {}) {
+  const rawOrigin = String(req?.headers?.origin || "").trim();
+  if (!rawOrigin || !isAllowedPeerOrigin(rawOrigin, req, config)) {
+    return {};
+  }
+  const headers = {
+    "Access-Control-Allow-Origin": rawOrigin,
     "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
     "Access-Control-Allow-Headers":
       "Content-Type, Authorization, Accept, x-secret-key, x-peer-token, X-LocalMCP-Caller, X-LocalMCP-Client",
     "Access-Control-Expose-Headers": "X-LocalMCP-Renewed-Token, X-LocalMCP-Token-Expires-At",
-    "Access-Control-Allow-Private-Network": "true",
+    Vary: isPreflight
+      ? "Origin, Access-Control-Request-Method, Access-Control-Request-Headers"
+      : "Origin",
   };
+  if (isPreflight && String(req?.headers?.["access-control-request-private-network"] || "").trim().toLowerCase() === "true") {
+    headers["Access-Control-Allow-Private-Network"] = "true";
+  }
+  return headers;
 }
 
 function sendPeerJson(res, statusCode, payload, extraHeaders = {}) {
   const buf = Buffer.from(JSON.stringify(payload), "utf8");
+  const cors = res?._lmcpPeerCorsHeaders || {};
   res.writeHead(statusCode, {
-    ...peerCorsHeaders(),
+    ...cors,
     ...SECURITY_HEADERS,
     "content-type": "application/json; charset=utf-8",
     "Content-Length": String(buf.length),
@@ -83,15 +123,9 @@ function checkSameOriginMutation(req, url, config, isBearerOwnerOk = false) {
   const origin = req.headers?.origin;
   if (!origin) return true;
   if (isBearerOwnerOk) return true;
+  if (String(origin).trim().toLowerCase() === "null") return false;
   if (isTrustedMobileOrigin(origin) && !req.headers?.cookie) return true;
-  try {
-    const originHost = new URL(origin).host.toLowerCase();
-    const fwdHost = String(req.headers["x-forwarded-host"] || "").split(",")[0].trim().toLowerCase();
-    const reqHost = String(req.headers.host || "").trim().toLowerCase();
-    if (originHost && (originHost === fwdHost || originHost === reqHost)) return true;
-    if (config?.state?.publicMcpUrl && new URL(config.state.publicMcpUrl).origin === origin) return true;
-  } catch {}
-  return false;
+  return isAllowedPeerOrigin(origin, req, config);
 }
 
 function clientIp(req) {
@@ -219,7 +253,7 @@ export function createPeersRouter({
       return Boolean(isOwnerAuthenticated(req, url));
     }
     if (config.state.connectionMode === "local" && auth.isDirectLoopback(req)) return true;
-    if (auth.hasValidSecretKey(req, url)) return true;
+    if (auth.hasValidSecretKey(req, url, { allowQuery: false })) return true;
     return verifyUiSessionCookie(req, config);
   }
 
@@ -272,8 +306,14 @@ export function createPeersRouter({
       return false;
     }
 
+    res._lmcpPeerCorsHeaders = peerCorsHeaders(req, config, { isPreflight: req.method === "OPTIONS" });
     if (req.method === "OPTIONS") {
-      res.writeHead(204, { ...peerCorsHeaders(), ...SECURITY_HEADERS });
+      const origin = String(req.headers?.origin || "").trim();
+      if (origin && !isAllowedPeerOrigin(origin, req, config)) {
+        sendPeerJson(res, 403, { ok: false, error: "Invalid origin" });
+        return true;
+      }
+      res.writeHead(204, { ...res._lmcpPeerCorsHeaders, ...SECURITY_HEADERS });
       res.end();
       return true;
     }

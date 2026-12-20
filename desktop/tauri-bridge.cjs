@@ -405,33 +405,46 @@ async function startBridge() {
           primaryPath,
           ...(Array.isArray(runtime.settings.customSkillDirs) ? runtime.settings.customSkillDirs : []).map((d) => path.resolve(d)),
         ];
+        const resolveRealAllowed = (root) => {
+          try {
+            return fs.realpathSync(root);
+          } catch {
+            return path.resolve(root);
+          }
+        };
+        const realRoots = allowedRoots.map(resolveRealAllowed);
         const rawPath = String(payload?.path || "").trim();
         if (!rawPath) throw new Error("Missing skill path.");
         const resolved = path.resolve(rawPath);
         if (path.basename(resolved).toLowerCase() !== "skill.md") {
           throw new Error("Only SKILL.md files can be read.");
         }
-        const inside = allowedRoots.some((root) => {
-          const rel = path.relative(root, resolved);
+        const realFile = fs.realpathSync(resolved);
+        const inside = realRoots.some((root) => {
+          const rel = path.relative(root, realFile);
           return rel && !rel.startsWith("..") && !path.isAbsolute(rel);
         });
         if (!inside) throw new Error("Skill path is outside allowed skill folders.");
-        const raw = fs.readFileSync(resolved, "utf8");
-        let name = path.basename(path.dirname(resolved));
+        const raw = fs.readFileSync(realFile, "utf8");
+        let name = path.basename(path.dirname(realFile));
         let description = "";
         let body = raw;
+        let extraFrontmatter = "";
         const fmMatch = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
         if (fmMatch) {
           const fmLines = fmMatch[1].split(/\r?\n/);
+          const preserved = [];
           for (const line of fmLines) {
             const mName = line.match(/^\s*name\s*:\s*(.+?)\s*$/i);
-            if (mName) name = mName[1].replace(/^["']|["']$/g, "").trim();
             const mDesc = line.match(/^\s*description\s*:\s*(.+?)\s*$/i);
-            if (mDesc) description = mDesc[1].replace(/^["']|["']$/g, "").trim();
+            if (mName) name = mName[1].replace(/^["']|["']$/g, "").trim();
+            else if (mDesc) description = mDesc[1].replace(/^["']|["']$/g, "").trim();
+            else preserved.push(line);
           }
+          extraFrontmatter = preserved.join("\n").trim();
           body = fmMatch[2].replace(/^\r?\n/, "");
         }
-        return { ok: true, name, description, body, raw, path: resolved, dirPath: path.dirname(resolved) };
+        return { ok: true, name, description, body, raw, extraFrontmatter, path: realFile, dirPath: path.dirname(realFile) };
       }
       case "saveSkill": {
         const { getStandardSkillCandidates, invalidateDiscoveryCache } = await runtime.importAppModule("src", "core", "context-discovery.js");
@@ -442,6 +455,14 @@ async function startBridge() {
           primaryPath,
           ...(Array.isArray(runtime.settings.customSkillDirs) ? runtime.settings.customSkillDirs : []).map((d) => path.resolve(d)),
         ];
+        const resolveRealAllowed = (root) => {
+          try {
+            return fs.realpathSync(root);
+          } catch {
+            return path.resolve(root);
+          }
+        };
+        const realRoots = allowedRoots.map(resolveRealAllowed);
         const cleanName = String(payload?.name || "").trim();
         if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(cleanName)) {
           throw new Error("Skill name must be 1–64 chars (letters, numbers, '.', '_', '-').");
@@ -449,31 +470,80 @@ async function startBridge() {
         const cleanDesc = String(payload?.description || "").replace(/[\r\n]+/g, " ").trim();
         const cleanBody = String(payload?.body || "").replace(/\r\n/g, "\n").trim();
         const quotedDesc = cleanDesc ? JSON.stringify(cleanDesc) : '""';
-        const markdown = `---\nname: ${cleanName}\ndescription: ${quotedDesc}\n---\n\n${cleanBody}\n`;
 
+        let preservedLines = [];
         let skillMdPath = "";
         if (payload?.originalPath) {
           const resolvedOrig = path.resolve(String(payload.originalPath));
           if (path.basename(resolvedOrig).toLowerCase() !== "skill.md") {
             throw new Error("Invalid skill file path.");
           }
-          const inside = allowedRoots.some((root) => {
-            const rel = path.relative(root, resolvedOrig);
+          const realOrig = fs.realpathSync(resolvedOrig);
+          const inside = realRoots.some((root) => {
+            const rel = path.relative(root, realOrig);
             return rel && !rel.startsWith("..") && !path.isAbsolute(rel);
           });
           if (!inside) throw new Error("Skill path is outside allowed skill folders.");
-          skillMdPath = resolvedOrig;
+          try {
+            const existingRaw = fs.readFileSync(realOrig, "utf8");
+            const existingFm = existingRaw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
+            if (existingFm) {
+              const fmLines = existingFm[1].split(/\r?\n/);
+              let skippingKey = false;
+              for (const line of fmLines) {
+                if (/^[ \t]/.test(line)) {
+                  if (!skippingKey) preservedLines.push(line);
+                  continue;
+                }
+                if (/^(?:name|description)\s*:/i.test(line)) {
+                  skippingKey = true;
+                } else {
+                  skippingKey = false;
+                  preservedLines.push(line);
+                }
+              }
+            }
+          } catch {}
+          const oldDir = path.dirname(realOrig);
+          const oldFolderName = path.basename(oldDir);
+          if (oldFolderName !== cleanName) {
+            const parentDir = path.dirname(oldDir);
+            const nextDir = path.join(parentDir, cleanName);
+            const nextInside = realRoots.some((root) => {
+              const rel = path.relative(root, nextDir);
+              return rel && !rel.startsWith("..") && !path.isAbsolute(rel);
+            });
+            if (!nextInside) throw new Error("Renamed skill path is outside allowed skill folders.");
+            const isCaseInsensitiveFs = process.platform === "win32" || process.platform === "darwin";
+            const isCaseOnlyRename = isCaseInsensitiveFs && oldFolderName.toLowerCase() === cleanName.toLowerCase();
+            if (!isCaseOnlyRename && fs.existsSync(nextDir)) {
+              throw new Error(`A skill folder named "${cleanName}" already exists.`);
+            }
+            fs.renameSync(oldDir, nextDir);
+            skillMdPath = path.join(nextDir, "SKILL.md");
+          } else {
+            skillMdPath = realOrig;
+          }
         } else {
           const targetBase = path.resolve(String(payload?.targetDir || "").trim() || primaryPath);
-          const validBase = allowedRoots.some((root) => {
-            const rel = path.relative(root, targetBase);
+          const realTargetBase = resolveRealAllowed(targetBase);
+          const validBase = realRoots.some((root) => {
+            const rel = path.relative(root, realTargetBase);
             return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel) && !rel.includes(path.sep));
           });
           if (!validBase) throw new Error("Target folder is not a configured skill folder.");
-          const skillDir = path.join(targetBase, cleanName);
+          const skillDir = path.join(realTargetBase, cleanName);
           fs.mkdirSync(skillDir, { recursive: true });
-          skillMdPath = path.join(skillDir, "SKILL.md");
+          const realSkillDir = fs.realpathSync(skillDir);
+          const insideNew = realRoots.some((root) => {
+            const rel = path.relative(root, realSkillDir);
+            return rel && !rel.startsWith("..") && !path.isAbsolute(rel);
+          });
+          if (!insideNew) throw new Error("Target skill directory escapes allowed skill folders.");
+          skillMdPath = path.join(realSkillDir, "SKILL.md");
         }
+        const fmParts = [`name: ${cleanName}`, `description: ${quotedDesc}`, ...preservedLines];
+        const markdown = `---\n${fmParts.join("\n")}\n---\n\n${cleanBody}\n`;
         fs.writeFileSync(skillMdPath, markdown, "utf8");
         invalidateDiscoveryCache();
         runtime.invalidateDiscoverToolsCache({ includeAgentProbes: false });
@@ -491,19 +561,33 @@ async function startBridge() {
           primaryPath,
           ...(Array.isArray(runtime.settings.customSkillDirs) ? runtime.settings.customSkillDirs : []).map((d) => path.resolve(d)),
         ];
+        const resolveRealAllowed = (root) => {
+          try {
+            return fs.realpathSync(root);
+          } catch {
+            return path.resolve(root);
+          }
+        };
+        const realRoots = allowedRoots.map(resolveRealAllowed);
         const rawDir = String(payload?.dirPath || (payload?.path ? path.dirname(String(payload.path)) : "")).trim();
         if (!rawDir) throw new Error("Missing skill directory.");
         const resolvedDir = path.resolve(rawDir);
-        const isAllowedSkillDir = allowedRoots.some((root) => {
-          const rel = path.relative(root, resolvedDir);
+        const dirLstat = fs.lstatSync(resolvedDir);
+        if (dirLstat.isSymbolicLink()) {
+          throw new Error("Refusing to delete symlinked skill directory.");
+        }
+        const realDir = fs.realpathSync(resolvedDir);
+        const isAllowedSkillDir = realRoots.some((root) => {
+          const rel = path.relative(root, realDir);
           if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) return false;
           const depth = rel.split(path.sep).length;
           return depth === 1 || depth === 2;
         });
-        if (!isAllowedSkillDir || !fs.existsSync(path.join(resolvedDir, "SKILL.md"))) {
+        const skillMdFile = path.join(realDir, "SKILL.md");
+        if (!isAllowedSkillDir || !fs.existsSync(skillMdFile) || fs.lstatSync(skillMdFile).isSymbolicLink()) {
           throw new Error("Refusing to delete: path is not a valid local skill folder.");
         }
-        fs.rmSync(resolvedDir, { recursive: true, force: true });
+        fs.rmSync(realDir, { recursive: true, force: true });
         invalidateDiscoveryCache();
         runtime.invalidateDiscoverToolsCache({ includeAgentProbes: false });
         const library = await runtime.discoverLocalTools({ autoSync: false, force: true });

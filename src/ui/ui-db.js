@@ -783,26 +783,47 @@ export function openUiDb(dbPath) {
     cjk2Enabled ? db.prepare("SELECT rowid FROM sessions_fts WHERE id = ?") : null;
   const stmtDeleteSessionCjk2ByRowid =
     cjk2Enabled ? db.prepare("DELETE FROM sessions_cjk2_fts WHERE rowid = ?") : null;
+  stmtDeleteSessionCjk2ByRowid?.setReadBigInts?.(true);
   const stmtInsertSessionCjk2 =
     cjk2Enabled ? db.prepare("INSERT INTO sessions_cjk2_fts (rowid, cjk2) VALUES (?, ?)") : null;
   const stmtSelectTurnFtsRowidsBySessionId =
     cjk2Enabled ? db.prepare("SELECT rowid FROM session_turns_fts WHERE session_id = ?") : null;
   const stmtDeleteTurnCjk2ByRowid =
     cjk2Enabled ? db.prepare("DELETE FROM session_turns_cjk2_fts WHERE rowid = ?") : null;
+  stmtDeleteTurnCjk2ByRowid?.setReadBigInts?.(true);
   const stmtInsertTurnCjk2 =
     cjk2Enabled ? db.prepare("INSERT INTO session_turns_cjk2_fts (rowid, cjk2) VALUES (?, ?)") : null;
+  let stmtResetLidAfterCjk2Delete = null;
+  if (cjk2Enabled) {
+    db.exec("CREATE TEMP TABLE IF NOT EXISTS _lmcp_lid_reset (id INTEGER PRIMARY KEY)");
+    stmtResetLidAfterCjk2Delete = db.prepare("INSERT OR REPLACE INTO temp._lmcp_lid_reset (id) VALUES (0)");
+    stmtResetLidAfterCjk2Delete.setReadBigInts?.(true);
+  }
+
+  function deleteCjk2Rowid(tableName, rowid) {
+    if (!cjk2Enabled) return;
+    const stmt =
+      tableName === "sessions_cjk2_fts"
+        ? stmtDeleteSessionCjk2ByRowid
+        : tableName === "session_turns_cjk2_fts"
+          ? stmtDeleteTurnCjk2ByRowid
+          : null;
+    if (!stmt) return;
+    stmt.run(rowid);
+    stmtResetLidAfterCjk2Delete?.run();
+  }
 
   function deleteSessionFtsFast(id) {
     if (!stmtDeleteFtsByRowid || !stmtGetSessionFtsRowid) return;
     const mapped = stmtGetSessionFtsRowid.get(id);
     if (mapped && mapped.fts_rowid !== undefined && mapped.fts_rowid !== null) {
       stmtDeleteFtsByRowid.run(mapped.fts_rowid);
-      stmtDeleteSessionCjk2ByRowid?.run(mapped.fts_rowid);
+      deleteCjk2Rowid("sessions_cjk2_fts", mapped.fts_rowid);
       stmtDeleteSessionFtsMap?.run(id);
     } else {
-      if (stmtSelectSessionFtsRowidsById && stmtDeleteSessionCjk2ByRowid) {
+      if (stmtSelectSessionFtsRowidsById && cjk2Enabled) {
         for (const r of stmtSelectSessionFtsRowidsById.all(id)) {
-          stmtDeleteSessionCjk2ByRowid.run(r.rowid);
+          deleteCjk2Rowid("sessions_cjk2_fts", r.rowid);
         }
       }
       stmtDeleteFtsById?.run(id);
@@ -829,16 +850,16 @@ export function openUiDb(dbPath) {
     if (rows.length > 0) {
       for (const r of rows) {
         stmtDeleteTurnFtsByRowid.run(r.fts_rowid);
-        stmtDeleteTurnCjk2ByRowid?.run(r.fts_rowid);
+        deleteCjk2Rowid("session_turns_cjk2_fts", r.fts_rowid);
       }
       stmtDeleteTurnFtsMapFromSeq?.run(sessionId, fromSeq);
     } else if (fromSeq <= 1) {
       // Fallback only if legacy DB somehow had unmapped rows when doing a full wipe
       const anyMapped = stmtGetTurnFtsMapFromSeq.all(sessionId, 0);
       if (anyMapped.length === 0) {
-        if (stmtSelectTurnFtsRowidsBySessionId && stmtDeleteTurnCjk2ByRowid) {
+        if (stmtSelectTurnFtsRowidsBySessionId && cjk2Enabled) {
           for (const r of stmtSelectTurnFtsRowidsBySessionId.all(sessionId)) {
-            stmtDeleteTurnCjk2ByRowid.run(r.rowid);
+            deleteCjk2Rowid("session_turns_cjk2_fts", r.rowid);
           }
         }
         stmtDeleteTurnFtsById?.run(sessionId);
@@ -2365,16 +2386,14 @@ export function openUiDb(dbPath) {
           .run();
         prunedOrphans += Number(orphanSessMap?.changes || 0) + Number(orphanTurnMap?.changes || 0);
 
-        if (stmtDeleteSessionCjk2ByRowid) {
+        if (cjk2Enabled) {
           for (const r of db.prepare("SELECT rowid FROM sessions_fts WHERE id NOT IN (SELECT id FROM sessions)").all()) {
-            stmtDeleteSessionCjk2ByRowid.run(r.rowid);
+            deleteCjk2Rowid("sessions_cjk2_fts", r.rowid);
           }
-        }
-        if (stmtDeleteTurnCjk2ByRowid) {
           for (const r of db
             .prepare("SELECT rowid FROM session_turns_fts WHERE session_id NOT IN (SELECT id FROM sessions)")
             .all()) {
-            stmtDeleteTurnCjk2ByRowid.run(r.rowid);
+            deleteCjk2Rowid("session_turns_cjk2_fts", r.rowid);
           }
         }
         const orphanFts = db
@@ -2389,11 +2408,11 @@ export function openUiDb(dbPath) {
           db.prepare("SELECT COUNT(*) AS cnt FROM sessions_fts_map").get()?.cnt || 0
         );
         if (sessMapCount > 0) {
-          if (stmtDeleteSessionCjk2ByRowid) {
+          if (cjk2Enabled) {
             for (const r of db
               .prepare("SELECT rowid FROM sessions_fts WHERE rowid NOT IN (SELECT fts_rowid FROM sessions_fts_map)")
               .all()) {
-              stmtDeleteSessionCjk2ByRowid.run(r.rowid);
+              deleteCjk2Rowid("sessions_cjk2_fts", r.rowid);
             }
           }
           const dupSessFts = db
@@ -2405,13 +2424,13 @@ export function openUiDb(dbPath) {
           db.prepare("SELECT COUNT(*) AS cnt FROM session_turns_fts_map").get()?.cnt || 0
         );
         if (turnMapCount > 0) {
-          if (stmtDeleteTurnCjk2ByRowid) {
+          if (cjk2Enabled) {
             for (const r of db
               .prepare(
                 "SELECT rowid FROM session_turns_fts WHERE rowid NOT IN (SELECT fts_rowid FROM session_turns_fts_map)"
               )
               .all()) {
-              stmtDeleteTurnCjk2ByRowid.run(r.rowid);
+              deleteCjk2Rowid("session_turns_cjk2_fts", r.rowid);
             }
           }
           const dupTurnFts = db

@@ -20,6 +20,7 @@ const READ_CACHE_TTL_MS = 2000;
 const READ_CACHE_MAX_ENTRIES = 64;
 const READ_CACHE_MAX_CHARS = 2_000_000;
 let readCacheChars = 0;
+let readCacheGen = 0;
 
 function pruneReadCache(now = Date.now()) {
   for (const [k, v] of readCache) {
@@ -37,9 +38,11 @@ function pruneReadCache(now = Date.now()) {
   }
 }
 
-function invalidateReadCache() {
+export function invalidateReadCache() {
+  readCacheGen += 1;
   readCache.clear();
   readCacheChars = 0;
+  inFlightReads.clear();
 }
 
 function dedupeInFlight(key, fn) {
@@ -50,10 +53,11 @@ function dedupeInFlight(key, fn) {
   }
   const existing = inFlightReads.get(key);
   if (existing) return existing;
+  const startGen = readCacheGen;
   const promise = Promise.resolve()
     .then(fn)
     .then((value) => {
-      if (value && !value.isError) {
+      if (readCacheGen === startGen && value && !value.isError) {
         const size = String(value.text || "").length;
         if (size <= READ_CACHE_MAX_CHARS / 2) {
           readCache.set(key, { ts: Date.now(), size, value });
@@ -450,7 +454,9 @@ export function createDevFastTools({ config, auth }) {
           .filter(Boolean);
         const res = await withFileLocks(lockTargets, async () => {
           const out = await runApplyEdits({ ...cleanArgs, cwd: baseCwd });
-          invalidateReadCache();
+          if (!cleanArgs.dryRun && !out?.isError) {
+            invalidateReadCache();
+          }
           return out;
         });
         return wrapAgyResult(res);

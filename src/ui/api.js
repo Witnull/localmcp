@@ -158,7 +158,7 @@ export function sendJson(res, statusCode, payload, extraHeaders = {}, req = res?
   const acceptEnc = String(req?.headers?.["accept-encoding"] || "");
   const managedUiHeaders = res?._lmcpUiCorsManaged ? res._lmcpUiHeaders || {} : null;
   const headers = {
-    ...(managedUiHeaders ? managedUiHeaders : corsHeaders()),
+    ...(managedUiHeaders || {}),
     "content-type": "application/json; charset=utf-8",
     ...extraHeaders,
   };
@@ -232,7 +232,7 @@ function etagMatchesHeader(ifNoneMatchHeader, etag) {
 function sendNotModified(res, etag, extraHeaders = {}) {
   const managedUiHeaders = res?._lmcpUiCorsManaged ? res._lmcpUiHeaders || {} : null;
   const headers = {
-    ...(managedUiHeaders ? managedUiHeaders : corsHeaders()),
+    ...(managedUiHeaders || {}),
     ...extraHeaders,
     ETag: etag,
     "Cache-Control": "no-cache",
@@ -1110,7 +1110,7 @@ export function createUiRouter({
     return `${COOKIE_NAME}=; HttpOnly; Path=/; Max-Age=0; SameSite=Lax${secureAttr}`;
   }
 
-  function resolveUiAuth(req, url, { allowWsSubprotocol = false, allowWsTicket = false } = {}) {
+  function resolveUiAuth(req, url, { allowWsSubprotocol = false, allowWsTicket = false, allowSecretQuery = true } = {}) {
     const nowMs = currentNowMs();
     const wsSub = allowWsSubprotocol ? extractWsSubprotocolAuth(req) : { token: "", selectedSubprotocol: "" };
     const bearer = extractBearerHeaderToken(req);
@@ -1175,7 +1175,7 @@ export function createUiRouter({
       }
     }
 
-    if (auth.hasValidSecretKey(req, url)) {
+    if (auth.hasValidSecretKey(req, url, { allowQuery: allowSecretQuery })) {
       return {
         authenticated: true,
         via: "secret-key",
@@ -1258,14 +1258,14 @@ export function createUiRouter({
   }
 
   function isOwnerUiAuthenticated(req, url) {
-    const authState = resolveUiAuth(req, url);
+    const authState = resolveUiAuth(req, url, { allowSecretQuery: false });
     return Boolean(authState.authenticated && authState.session?.kind !== "peer");
   }
 
   function resolveUiPeerAuth(req, url) {
     const direct = auth.authenticatePeer?.(req, url) || null;
     if (direct) return direct;
-    const authState = resolveUiAuth(req, url);
+    const authState = resolveUiAuth(req, url, { allowSecretQuery: false });
     if (authState.authenticated && authState.session?.kind === "peer") {
       return {
         deviceId: authState.session.peerDeviceId,
@@ -1298,12 +1298,15 @@ export function createUiRouter({
           }
         } catch {}
       }
-      if (originHost && fwdHost && originHost === fwdHost) {
+      const remoteAddr = String(req?.socket?.remoteAddress || "");
+      const isSocketLoopback = remoteAddr === "127.0.0.1" || remoteAddr === "::1" || remoteAddr === "::ffff:127.0.0.1";
+      const safeFwdHost = !config.state.publicMcpUrl && isSocketLoopback && /^[a-z0-9.\-:\[\]]+$/i.test(fwdHost) ? fwdHost : "";
+      if (originHost && safeFwdHost && originHost === safeFwdHost) {
         if (fwdProto === "https" && parsed.protocol !== "https:") return false;
         return true;
       }
       if (originHost && reqHost && originHost === reqHost) {
-        if (!fwdHost && fwdProto === "https" && parsed.protocol !== "https:") return false;
+        if (!safeFwdHost && fwdProto === "https" && parsed.protocol !== "https:") return false;
         return true;
       }
     } catch {}
@@ -2232,17 +2235,10 @@ export function createUiRouter({
             Boolean(String(url.searchParams.get("device") || "").trim())));
       if (isPeerUiPath && req.method === "OPTIONS") {
         const origin = String(req.headers.origin || "").trim();
-        const requestedHeaders = String(req.headers["access-control-request-headers"] || "")
-          .toLowerCase()
-          .split(",")
-          .map((s) => s.trim())
-          .filter(Boolean);
         const allowsPreflight =
           !origin ||
           isTrustedMobileOrigin(origin) ||
-          isAllowedOriginUrl(origin, req) ||
-          requestedHeaders.includes("authorization") ||
-          requestedHeaders.includes("x-localmcp-device");
+          isAllowedOriginUrl(origin, req);
         if (!allowsPreflight) {
           sendJson(res, 403, { ok: false, error: "Invalid origin" }, SECURITY_HEADERS);
           return true;
@@ -2256,7 +2252,9 @@ export function createUiRouter({
         return true;
       }
       const allowProxyTicket = pathname === "/api/ui/stream" || /\/ui\/stream$/.test(pathname);
-      const proxyAuth = isPeerUiPath ? resolveUiAuth(req, url, { allowWsTicket: allowProxyTicket }) : null;
+      const proxyAuth = isPeerUiPath
+        ? resolveUiAuth(req, url, { allowWsTicket: allowProxyTicket, allowSecretQuery: false })
+        : null;
       if (isPeerUiPath) {
         res._lmcpUiCorsManaged = true;
         const proxyRenewal = proxyAuth?.authenticated
@@ -2272,7 +2270,8 @@ export function createUiRouter({
         };
       }
       const proxied = await peerGateway.handleUiProxyRequest(req, res, url, {
-        checkSameOriginPost: (r) => checkSameOriginMutation(r, proxyAuth || resolveUiAuth(r, url)),
+        checkSameOriginPost: (r) =>
+          checkSameOriginMutation(r, proxyAuth || resolveUiAuth(r, url, { allowSecretQuery: false })),
         isUiAuthenticated: (r, u) =>
           Boolean(internalP2pAuth) || Boolean(proxyAuth?.authenticated) || isUiAuthenticated(r, u),
         handleLocalUi: (localReq, localRes, localUrl) =>
@@ -2472,8 +2471,19 @@ export function createUiRouter({
       }
       const rest = pathname.slice("/api/share/".length);
       const parts = rest.split("/").filter(Boolean);
+      const safeDecodeSeg = (seg) => {
+        try {
+          return decodeURIComponent(seg);
+        } catch {
+          return null;
+        }
+      };
       if (parts.length === 1) {
-        const shareToken = decodeURIComponent(parts[0]);
+        const shareToken = safeDecodeSeg(parts[0]);
+        if (shareToken === null) {
+          sendJson(res, 400, { ok: false, error: "Invalid share token encoding." }, shareApiHeaders);
+          return true;
+        }
         const payload = await shareStore.getPublicShare(shareToken, {
           liveDetailLoader: loadSessionForShare,
           attachmentStore,
@@ -2486,8 +2496,12 @@ export function createUiRouter({
         return true;
       }
       if (parts.length === 3 && parts[1] === "artifact") {
-        const shareToken = decodeURIComponent(parts[0]);
-        const artifactId = decodeURIComponent(parts[2]);
+        const shareToken = safeDecodeSeg(parts[0]);
+        const artifactId = safeDecodeSeg(parts[2]);
+        if (shareToken === null || artifactId === null) {
+          sendJson(res, 400, { ok: false, error: "Invalid share path encoding." }, shareApiHeaders);
+          return true;
+        }
         const resolved = await shareStore.resolvePublicArtifact(shareToken, artifactId);
         if (!resolved.found) {
           sendJson(res, 404, { ok: false, code: "ARTIFACT_NOT_FOUND", error: "Artifact not found." }, shareApiHeaders);
@@ -2518,8 +2532,12 @@ export function createUiRouter({
         return true;
       }
       if (parts.length === 4 && parts[1] === "artifact" && parts[3] === "raw") {
-        const shareToken = decodeURIComponent(parts[0]);
-        const artifactId = decodeURIComponent(parts[2]);
+        const shareToken = safeDecodeSeg(parts[0]);
+        const artifactId = safeDecodeSeg(parts[2]);
+        if (shareToken === null || artifactId === null) {
+          sendJson(res, 400, { ok: false, error: "Invalid share path encoding." }, shareApiHeaders);
+          return true;
+        }
         const resolved = await shareStore.resolvePublicArtifact(shareToken, artifactId);
         if (!resolved.found) {
           sendJson(res, 404, { ok: false, code: "ARTIFACT_NOT_FOUND", error: "Artifact not found." }, shareApiHeaders);
@@ -2567,16 +2585,10 @@ export function createUiRouter({
     // CORS preflight handling for trusted mobile containers (`appassets.androidplatform.net`), same-origin, or Bearer-auth preflights
     if (req.method === "OPTIONS") {
       const origin = String(req.headers.origin || "").trim();
-      const requestedHeaders = String(req.headers["access-control-request-headers"] || "")
-        .toLowerCase()
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean);
       const allowsPreflight =
         !origin ||
         isTrustedMobileOrigin(origin) ||
-        isAllowedOriginUrl(origin, req) ||
-        requestedHeaders.includes("authorization");
+        isAllowedOriginUrl(origin, req);
       if (!allowsPreflight) {
         sendJson(res, 403, { ok: false, error: "Invalid origin" }, SECURITY_HEADERS);
         return true;
@@ -2597,7 +2609,10 @@ export function createUiRouter({
     if (isInboundRoomWebhook) {
       return handleRoomsRoute(req, res, url, { isAuthenticated: false });
     }
-    const authState = resolveUiAuth(req, url, { allowWsTicket: pathname === "/api/ui/stream" });
+    const authState = resolveUiAuth(req, url, {
+      allowWsTicket: pathname === "/api/ui/stream",
+      allowSecretQuery: false,
+    });
     const uiCorsHeaders = buildUiCorsHeaders(req, { allowOrigin: shouldAllowUiCorsOrigin(req, authState) });
     res._lmcpUiHeaders = { ...uiCorsHeaders };
 
@@ -5368,7 +5383,11 @@ export function createUiRouter({
         Boolean(String(url.searchParams.get("device") || "").trim()));
     if (!peerContext && !skipPeerProxy && peerGateway && (hasPeerPath || hasPeerSelector)) {
       syncSecretRotationState();
-      const proxyWsAuth = resolveUiAuth(req, url, { allowWsSubprotocol: true, allowWsTicket: true });
+      const proxyWsAuth = resolveUiAuth(req, url, {
+        allowWsSubprotocol: true,
+        allowWsTicket: true,
+        allowSecretQuery: false,
+      });
       const proxyWsPeerAuth = proxyWsAuth.authenticated ? null : resolveUiPeerAuth(req, url);
       const proxyWsRenewal = buildSlidingRenewal(req, proxyWsAuth, {
         includeBearerHeader:
@@ -5399,7 +5418,7 @@ export function createUiRouter({
     syncSecretRotationState();
     const wsAuth = peerContext
       ? { authenticated: true, via: "peer-proxy", session: null, token: "", isBearerLike: false, selectedSubprotocol: "" }
-      : resolveUiAuth(req, url, { allowWsSubprotocol: true, allowWsTicket: true });
+      : resolveUiAuth(req, url, { allowWsSubprotocol: true, allowWsTicket: true, allowSecretQuery: false });
     const wsPeerAuth = peerContext || (wsAuth.authenticated ? null : resolveUiPeerAuth(req, url));
     if (!peerContext && !checkUiOriginForRequest(req, wsAuth)) {
       try {

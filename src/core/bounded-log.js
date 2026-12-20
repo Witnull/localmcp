@@ -35,12 +35,29 @@ export function boundExistingLog(file) {
 const writeQueues = new Map();
 const flushTimers = new Map();
 const activeFlushes = new Map();
+const flushRetries = new Map();
+const MAX_FLUSH_RETRIES = 3;
+const MAX_QUEUED_LOG_CHUNKS = 256;
+const TRANSIENT_LOG_ERR_CODES = new Set(["EBUSY", "EAGAIN", "EPERM"]);
 let exitHookRegistered = false;
 
 function rotateIfNeededSync(file, entry) {
   if (entry.bytes > logLimit) {
-    fs.truncateSync(file, logLimit);
-    fs.renameSync(file, file + ".1");
+    try {
+      fs.truncateSync(file, logLimit);
+    } catch (err) {
+      if (err?.code === "ENOENT") {
+        entry.bytes = 0;
+        entry.writesSinceStat = 0;
+        return;
+      }
+      throw err;
+    }
+    try {
+      fs.renameSync(file, file + ".1");
+    } catch (err) {
+      if (err?.code !== "ENOENT") throw err;
+    }
     entry.bytes = 0;
     entry.writesSinceStat = 0;
   }
@@ -55,6 +72,7 @@ function flushQueueSync(file) {
   const chunks = writeQueues.get(file);
   if (!chunks || chunks.length === 0) return;
   writeQueues.delete(file);
+  flushRetries.delete(file);
   const entry = getTrackedEntry(file);
   if (entry.writesSinceStat >= 32) {
     entry.bytes = size(file);
@@ -67,7 +85,11 @@ function flushQueueSync(file) {
     if (entry.bytes + chunk.length > logLimit) {
       rotateIfNeededSync(file, entry);
       if (entry.bytes > 0) {
-        fs.renameSync(file, file + ".1");
+        try {
+          fs.renameSync(file, file + ".1");
+        } catch (err) {
+          if (err?.code !== "ENOENT") throw err;
+        }
         entry.bytes = 0;
       }
     }
@@ -94,11 +116,13 @@ function ensureExitHook() {
 async function flushQueueAsync(file) {
   if (activeFlushes.has(file)) return activeFlushes.get(file);
   const task = (async () => {
+    let pending = null;
     try {
       while (true) {
         const chunks = writeQueues.get(file);
         if (!chunks || chunks.length === 0) break;
         writeQueues.delete(file);
+        pending = chunks;
         const entry = getTrackedEntry(file);
         if (entry.writesSinceStat >= 32) {
           const st = await fs.promises.stat(file).catch(() => null);
@@ -127,9 +151,30 @@ async function flushQueueAsync(file) {
           entry.bytes += chunk.length;
         }
         entry.writesSinceStat += 1;
+        pending = null;
+        flushRetries.delete(file);
       }
-    } catch {}
-    finally {
+    } catch (err) {
+      if (pending && TRANSIENT_LOG_ERR_CODES.has(err?.code)) {
+        const attempts = (flushRetries.get(file) || 0) + 1;
+        if (attempts <= MAX_FLUSH_RETRIES) {
+          flushRetries.set(file, attempts);
+          const existing = writeQueues.get(file) || [];
+          const combined = [...pending, ...existing].slice(-MAX_QUEUED_LOG_CHUNKS);
+          writeQueues.set(file, combined);
+          if (!flushTimers.has(file)) {
+            const retryTimer = setTimeout(() => {
+              flushTimers.delete(file);
+              void flushQueueAsync(file);
+            }, 100 * attempts);
+            retryTimer.unref?.();
+            flushTimers.set(file, retryTimer);
+          }
+        } else {
+          flushRetries.delete(file);
+        }
+      }
+    } finally {
       activeFlushes.delete(file);
     }
   })();

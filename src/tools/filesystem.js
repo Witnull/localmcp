@@ -20,6 +20,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { CONTROL_SECURITY_SCHEMES, okResult, toolMeta } from "../core/protocol.js";
 import { fastSearchCandidateFiles, fastSearchContentWithRipgrep } from "../core/fast-search.js";
+import { invalidateReadCache } from "./dev-fast.js";
 import {
   extractStatMetadata,
   formatSearchMatchMeta,
@@ -506,6 +507,7 @@ export function createFilesystemTools({ config, auth }) {
         } else {
           await writeFile(filePath, buffer, { flag: mode === "create" ? "wx" : "w" });
         }
+        invalidateReadCache();
 
         const info = await stat(filePath);
         const payload = {
@@ -682,6 +684,7 @@ export function createFilesystemTools({ config, auth }) {
         const dryRun = Boolean(args.dryRun);
         if (!dryRun) {
           await writeFile(filePath, updated, "utf8");
+          invalidateReadCache();
         }
         const totalLinesAfter = updated === "" ? 0 : updated.replace(/\r\n/g, "\n").split("\n").length;
         const diff = buildCompactDiff(original, updated, filePath);
@@ -894,6 +897,7 @@ export function createFilesystemTools({ config, auth }) {
           } finally {
             await handle.close();
           }
+          invalidateReadCache();
 
           const info = await stat(filePath);
           let fileSha256;
@@ -964,6 +968,7 @@ export function createFilesystemTools({ config, auth }) {
           }
 
           const destInfo = await stat(destPath);
+          invalidateReadCache();
           const payload = {
             ok: true,
             action,
@@ -983,6 +988,7 @@ export function createFilesystemTools({ config, auth }) {
             throw new Error(`Target "${targetPath}" is a directory. Set recursive: true to delete it.`);
           }
           await rm(targetPath, { recursive: Boolean(args.recursive), force: false });
+          invalidateReadCache();
           const payload = {
             ok: true,
             action,
@@ -1045,6 +1051,7 @@ export function createFilesystemTools({ config, auth }) {
               await rm(destPath, { force: true });
               throw new Error(`Downloaded file SHA-256 mismatch: expected ${args.expectedFileSha256}, got ${fileSha256}.`);
             }
+            invalidateReadCache();
 
             const payload = {
               ok: true,

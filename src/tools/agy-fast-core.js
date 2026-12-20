@@ -2215,13 +2215,18 @@ function buildEnrichedPath(env = process.env, platform = process.platform) {
 	cachedEnrichedPathValue = result.join(delim);
 	return cachedEnrichedPathValue;
 }
+const STRIPPED_CHILD_ENV_RE = /^(SECRET_KEY|LOCAL_CONTROL_PIN|MCP_GUIDE_FILE|DOTENV_CONFIG_PATH|LOCALMCP_HOST_SECRET_KEY|LOCALMCP_SESSION_ENV_FILE|ELECTRON_RUN_AS_NODE|NODE_CHANNEL_FD|NODE_CHANNEL_SERIALIZATION_MODE)$/i;
 function buildSpawnEnv(env, platform = process.platform) {
 	const { key: pathKey, value: current } = getEnvPathKeyAndValue(env, platform);
 	const pathKeys = platform === "win32" ? Object.keys(env).filter((k) => k.toUpperCase() === "PATH") : [];
 	const hasDuplicatePathKeys = pathKeys.length > 1;
+	const hasStrippedKeys = Object.keys(env).some((k) => STRIPPED_CHILD_ENV_RE.test(k));
 	const enriched = current.trim() === "" ? current : buildEnrichedPath(env, platform);
-	if (!hasDuplicatePathKeys && enriched === current) return env;
+	if (!hasDuplicatePathKeys && !hasStrippedKeys && enriched === current) return env;
 	const next = { ...env };
+	for (const k of Object.keys(next)) {
+		if (STRIPPED_CHILD_ENV_RE.test(k)) delete next[k];
+	}
 	if (platform === "win32") {
 		for (const k of pathKeys) if (k !== pathKey) delete next[k];
 	}

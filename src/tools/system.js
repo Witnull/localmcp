@@ -524,12 +524,12 @@ async function acquirePsSlot(timeoutMs) {
     timer.unref?.();
     const grant = () => {
       clearTimeout(timer);
+      activePsRuns += 1;
+      if (!isFast) activeSlowPsRuns += 1;
       resolve();
     };
     queue.push(grant);
   });
-  activePsRuns += 1;
-  if (!isFast) activeSlowPsRuns += 1;
   return { release: makeRelease(), queueWaitMs: Math.max(0, Date.now() - waitedFrom) };
 }
 
@@ -1179,12 +1179,16 @@ export function createSystemTools({
           if (match && match.path) {
             const dirPath = match.dirPath || path.dirname(match.path);
             try {
-              const rawContent = readFileSync(match.path, "utf8");
+              const safeSkillPath = await config.resolveAllowedPath(match.path, {
+                mustExist: true,
+                accessMode: "read",
+              });
+              const rawContent = readFileSync(safeSkillPath, "utf8");
               requestedSkill = {
                 found: true,
                 name: match.name,
                 description: match.description || "",
-                path: match.path,
+                path: safeSkillPath,
                 dirPath,
                 sourceLabel: match.sourceLabel || "",
                 bundledFiles: listBundledFiles(dirPath),

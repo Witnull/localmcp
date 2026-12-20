@@ -350,6 +350,13 @@ function hasVerifiedOwnerUiBearer(req) {
   return Boolean(verified && verified.kind !== "peer");
 }
 
+function hasVerifiedUiOrPeerBearer(req, url) {
+  if (hasVerifiedOwnerUiBearer(req)) return true;
+  if (auth.hasValidSecretKey(req, url, { allowQuery: false })) return true;
+  if (auth.hasValidPeerToken?.(req, url)) return true;
+  return false;
+}
+
 function isEmbeddableUiOrAssetPath(pathname) {
   return (
     pathname === "/remote/chat" ||
@@ -574,7 +581,12 @@ async function route(req, res) {
     return;
   }
 
-  const url = new URL(req.url, "http://localhost");
+  let url;
+  try {
+    url = new URL(req.url || "/", "http://localhost");
+  } catch {
+    return sendJson(res, 400, { error: "Invalid request URL" });
+  }
   const isLightweightStaticOrHealth =
     url.pathname === "/health" ||
     (url.pathname.startsWith("/assets/") && url.searchParams.has("v"));
@@ -602,7 +614,7 @@ async function route(req, res) {
       (url.pathname.startsWith("/api/ui/") || url.pathname.startsWith("/api/mobile/")) &&
       (req.method === "OPTIONS" ||
         isTrustedMobileOrigin(req.headers.origin) ||
-        Boolean(auth.extractBearerToken?.(req)));
+        hasVerifiedUiOrPeerBearer(req, url));
     const isAuthedDesktopEmbedUi = isEmbeddableUiOrAssetPath(url.pathname) && hasVerifiedOwnerUiBearer(req);
     if (
       auth.isDirectLoopback(req) &&
@@ -634,8 +646,12 @@ async function route(req, res) {
       const allowed = ["127.0.0.1", "localhost", "[::1]"].map(
         (h) => `http://${port === 80 ? h : `${h}:${port}`}`
       );
-      if (config.state.publicMcpUrl) allowed.push(new URL(config.state.publicMcpUrl).origin.toLowerCase());
-      if (!isUiRoute && !isPreviewRoute && /^https?:\/\//i.test(originVal) && !allowed.includes(originVal)) {
+      if (config.state.publicMcpUrl) {
+        try {
+          allowed.push(new URL(config.state.publicMcpUrl).origin.toLowerCase());
+        } catch {}
+      }
+      if (!isUiRoute && !isPreviewRoute && (originVal === "null" || /^https?:\/\//i.test(originVal)) && !allowed.includes(originVal)) {
         return sendJson(res, 403, { error: "Invalid origin" });
       }
     }
@@ -741,7 +757,7 @@ async function route(req, res) {
     (url.pathname === "/.well-known/oauth-protected-resource" ||
       url.pathname === `/.well-known/oauth-protected-resource${mcpPath}`)
   ) {
-    sendJson(res, 200, auth.protectedResourceMetadata(req));
+    sendJson(res, 200, auth.protectedResourceMetadata(req), corsHeaders());
     return;
   }
 
@@ -750,11 +766,12 @@ async function route(req, res) {
     (url.pathname === "/.well-known/oauth-authorization-server" ||
       url.pathname === "/.well-known/openid-configuration")
   ) {
-    sendJson(res, 200, auth.oauthMetadata(req));
+    sendJson(res, 200, auth.oauthMetadata(req), corsHeaders());
     return;
   }
 
   if (req.method === "POST" && url.pathname === "/oauth/register") {
+    for (const [k, v] of Object.entries(corsHeaders())) res.setHeader(k, v);
     await auth.handleRegister(req, res);
     return;
   }
@@ -763,6 +780,7 @@ async function route(req, res) {
     return;
   }
   if (req.method === "POST" && url.pathname === "/oauth/token") {
+    for (const [k, v] of Object.entries(corsHeaders())) res.setHeader(k, v);
     await auth.handleToken(req, res);
     return;
   }
@@ -773,9 +791,10 @@ async function route(req, res) {
       const extraHeaders =
         config.state.connectionMode !== "local" && !quickTunnel
           ? {
+              ...corsHeaders(),
               "WWW-Authenticate": `Bearer resource_metadata="${auth.publicOrigin(req)}/.well-known/oauth-protected-resource${mcpPath}"`,
             }
-          : {};
+          : corsHeaders();
       sendJson(
         res,
         401,
@@ -827,7 +846,7 @@ async function route(req, res) {
           },
           id: null,
         },
-        { Allow: "POST, DELETE, OPTIONS" }
+        { ...corsHeaders(), Allow: "POST, DELETE, OPTIONS" }
       );
       return;
     }

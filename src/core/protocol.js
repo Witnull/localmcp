@@ -20,7 +20,6 @@ export function sendJson(res, statusCode, payload, extraHeaders = {}, req = null
       if (res.writableEnded || res.destroyed) return;
       if (!err && compressed && compressed.length < jsonBuf.length) {
         res.writeHead(statusCode, {
-          ...corsHeaders(),
           "content-type": "application/json; charset=utf-8",
           "content-encoding": "gzip",
           vary: "Accept-Encoding",
@@ -31,7 +30,6 @@ export function sendJson(res, statusCode, payload, extraHeaders = {}, req = null
         return;
       }
       res.writeHead(statusCode, {
-        ...corsHeaders(),
         "content-type": "application/json; charset=utf-8",
         "content-length": String(jsonBuf.length),
         ...extraHeaders,
@@ -41,7 +39,6 @@ export function sendJson(res, statusCode, payload, extraHeaders = {}, req = null
     return;
   }
   res.writeHead(statusCode, {
-    ...corsHeaders(),
     "content-type": "application/json; charset=utf-8",
     "content-length": String(jsonBuf.length),
     ...extraHeaders,
@@ -146,7 +143,7 @@ export async function handleModernRpc(req, res, body, registry, authContext, sta
   if (version === undefined && !headers["mcp-method"] && headers["mcp-protocol-version"] !== MODERN && body?.method !== "server/discover") return false;
   const sessionHeaders = body?.method === "initialize" ? {} : buildMcpSessionEchoHeaders(req, res);
   const fail = (status, code, message, data) => {
-    sendJson(res, status, { jsonrpc: "2.0", id: body?.id ?? null, error: { code, message, data } }, sessionHeaders);
+    sendJson(res, status, { jsonrpc: "2.0", id: body?.id ?? null, error: { code, message, data } }, { ...corsHeaders(), ...sessionHeaders });
     return true;
   };
   if (body?.jsonrpc !== "2.0" || !["number", "string"].includes(typeof body.id) || typeof body.method !== "string") {
@@ -191,7 +188,7 @@ export async function handleModernRpc(req, res, body, registry, authContext, sta
   // 2026-07-28 协议的客户端（ZCode 等）要求每个 result 顶层带 resultType；
   // 缺了会报 missing required resultType 并拒绝整条连接（2026-12-18 实测）。
   result.resultType = "complete";
-  sendJson(res, 200, { jsonrpc: "2.0", id: body.id, result }, sessionHeaders, req);
+  sendJson(res, 200, { jsonrpc: "2.0", id: body.id, result }, { ...corsHeaders(), ...sessionHeaders }, req);
   return true;
 }
 
@@ -236,12 +233,12 @@ export async function handleClassicStatelessRpc(req, res, body, registry, authCo
             instructions: registry.getInstructions(),
           },
         },
-        sessionId ? { "Mcp-Session-Id": sessionId } : {}
+        sessionId ? { ...corsHeaders(), "Mcp-Session-Id": sessionId } : corsHeaders()
       );
       return true;
     }
     case "ping": {
-      sendJson(res, 200, { jsonrpc: "2.0", id: body.id, result: {} }, buildMcpSessionEchoHeaders(req, res));
+      sendJson(res, 200, { jsonrpc: "2.0", id: body.id, result: {} }, { ...corsHeaders(), ...buildMcpSessionEchoHeaders(req, res) });
       return true;
     }
     case "tools/list": {
@@ -253,14 +250,14 @@ export async function handleClassicStatelessRpc(req, res, body, registry, authCo
           id: body.id,
           result: { tools: registry.descriptorsFor(authContext) },
         },
-        buildMcpSessionEchoHeaders(req, res),
+        { ...corsHeaders(), ...buildMcpSessionEchoHeaders(req, res) },
         req
       );
       return true;
     }
     case "tools/call": {
       const result = await registry.callTool(body, authContext);
-      sendJson(res, 200, { jsonrpc: "2.0", id: body.id, result }, buildMcpSessionEchoHeaders(req, res), req);
+      sendJson(res, 200, { jsonrpc: "2.0", id: body.id, result }, { ...corsHeaders(), ...buildMcpSessionEchoHeaders(req, res) }, req);
       return true;
     }
     default:

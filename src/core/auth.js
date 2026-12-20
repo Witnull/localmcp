@@ -277,11 +277,42 @@ export function createAuthService({ config, peerStore = null, now = () => Date.n
     fs.mkdirSync(path.dirname(storePath), { recursive: true });
     const tmp = `${storePath}.${randomBytes(4).toString("hex")}.tmp`;
     try {
-      fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + "\n", "utf8");
+      fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + "\n", { encoding: "utf8", mode: 0o600 });
       fs.renameSync(tmp, storePath);
     } catch (err) {
       try { fs.rmSync(tmp, { force: true }); } catch {}
       throw err;
+    }
+  }
+
+  function withStoreFileLock(storePath, fn) {
+    if (!storePath) return;
+    const lockPath = `${storePath}.lock`;
+    fs.mkdirSync(path.dirname(storePath), { recursive: true });
+    let fd = -1;
+    const deadline = Date.now() + 2000;
+    while (fd < 0) {
+      try {
+        fd = fs.openSync(lockPath, "wx", 0o600);
+      } catch (err) {
+        if (err?.code !== "EEXIST") return fn();
+        try {
+          const st = fs.statSync(lockPath);
+          if (Date.now() - st.mtimeMs > 5000) {
+            fs.rmSync(lockPath, { force: true });
+            continue;
+          }
+        } catch {}
+        if (Date.now() >= deadline) return fn();
+        const sab = new SharedArrayBuffer(4);
+        Atomics.wait(new Int32Array(sab), 0, 0, 10);
+      }
+    }
+    try {
+      return fn();
+    } finally {
+      try { fs.closeSync(fd); } catch {}
+      try { fs.rmSync(lockPath, { force: true }); } catch {}
     }
   }
 
@@ -326,28 +357,30 @@ export function createAuthService({ config, peerStore = null, now = () => Date.n
     const storePath = getClientsStorePath();
     if (!storePath) return;
     try {
-      const merged = new Map();
-      for (const item of readClientsFromDisk(storePath)) {
-        merged.set(item.clientId, item);
-      }
-      for (const [cid, item] of oauthClients.entries()) {
-        const normalized = normalizeClientRecord(item);
-        if (normalized) {
-          merged.delete(cid);
-          merged.set(cid, normalized);
+      withStoreFileLock(storePath, () => {
+        const merged = new Map();
+        for (const item of readClientsFromDisk(storePath)) {
+          merged.set(item.clientId, item);
         }
-      }
-      if (touchClientId && merged.has(touchClientId)) {
-        const touched = merged.get(touchClientId);
-        merged.delete(touchClientId);
-        merged.set(touchClientId, touched);
-      }
-      const all = Array.from(merged.values()).slice(-MAX_OAUTH_CLIENTS);
-      oauthClients.clear();
-      for (const item of all) {
-        oauthClients.set(item.clientId, item);
-      }
-      writeJsonAtomic(storePath, { clients: all });
+        for (const [cid, item] of oauthClients.entries()) {
+          const normalized = normalizeClientRecord(item);
+          if (normalized) {
+            merged.delete(cid);
+            merged.set(cid, normalized);
+          }
+        }
+        if (touchClientId && merged.has(touchClientId)) {
+          const touched = merged.get(touchClientId);
+          merged.delete(touchClientId);
+          merged.set(touchClientId, touched);
+        }
+        const all = Array.from(merged.values()).slice(-MAX_OAUTH_CLIENTS);
+        oauthClients.clear();
+        for (const item of all) {
+          oauthClients.set(item.clientId, item);
+        }
+        writeJsonAtomic(storePath, { clients: all });
+      });
     } catch {}
   }
 
@@ -467,17 +500,19 @@ export function createAuthService({ config, peerStore = null, now = () => Date.n
     const storePath = getUsedCodesStorePath();
     if (!storePath) return;
     try {
-      const merged = new Map();
-      for (const item of readUsedCodesFromDisk(storePath, now)) {
-        merged.set(item.id, item.exp);
-      }
-      for (const [id, e] of consumedCodes.entries()) {
-        if (e > now) merged.set(id, e);
-      }
-      const used = Array.from(merged.entries())
-        .slice(-MAX_USED_CODES)
-        .map(([id, e]) => ({ id, exp: e }));
-      writeJsonAtomic(storePath, { authFingerprint: getAuthFingerprint(), used });
+      withStoreFileLock(storePath, () => {
+        const merged = new Map();
+        for (const item of readUsedCodesFromDisk(storePath, now)) {
+          merged.set(item.id, item.exp);
+        }
+        for (const [id, e] of consumedCodes.entries()) {
+          if (e > now) merged.set(id, e);
+        }
+        const used = Array.from(merged.entries())
+          .slice(-MAX_USED_CODES)
+          .map(([id, e]) => ({ id, exp: e }));
+        writeJsonAtomic(storePath, { authFingerprint: getAuthFingerprint(), used });
+      });
     } catch {}
   }
 
@@ -622,6 +657,9 @@ export function createAuthService({ config, peerStore = null, now = () => Date.n
     }
     if (req.headers.origin !== undefined) {
       const origin = String(req.headers.origin || "").trim().toLowerCase();
+      if (origin === "null") {
+        return true;
+      }
       if (/^https?:\/\//i.test(origin)) {
         const allowed = getLoopbackHosts().map((host) => `http://${host}`);
         if (!allowed.includes(origin)) {
@@ -649,11 +687,12 @@ export function createAuthService({ config, peerStore = null, now = () => Date.n
     );
   }
 
-  function extractSecretKey(req, url) {
+  function extractSecretKey(req, url, { allowQuery = true } = {}) {
     const headerKey = req.headers["x-secret-key"];
     if (typeof headerKey === "string" && headerKey.trim()) {
       return headerKey.trim();
     }
+    if (!allowQuery || !url?.searchParams) return "";
     return String(url.searchParams.get("secret-key") || "").trim();
   }
 
@@ -693,9 +732,9 @@ export function createAuthService({ config, peerStore = null, now = () => Date.n
     activePeerStore = nextStore || null;
   }
 
-  function hasValidSecretKey(req, url) {
+  function hasValidSecretKey(req, url, { allowQuery = true } = {}) {
     if (!config.state.secretKey) return false;
-    const provided = extractSecretKey(req, url);
+    const provided = extractSecretKey(req, url, { allowQuery });
     if (provided && safeEqual(provided, config.state.secretKey)) return true;
     const bearer = extractBearerToken(req);
     return Boolean(bearer && safeEqual(bearer, config.state.secretKey));
@@ -933,10 +972,12 @@ export function createAuthService({ config, peerStore = null, now = () => Date.n
         // Fallback to request headers
       }
     }
-    const proto = String(req.headers["x-forwarded-proto"] || "http").split(",")[0].trim();
-    const host = String(req.headers["x-forwarded-host"] || req.headers.host || `127.0.0.1:${config.state.port}`)
+    const rawProto = String(req.headers["x-forwarded-proto"] || "http").split(",")[0].trim().toLowerCase();
+    const proto = rawProto === "https" || rawProto === "http" ? rawProto : "http";
+    const rawHost = String(req.headers["x-forwarded-host"] || req.headers.host || `127.0.0.1:${config.state.port}`)
       .split(",")[0]
       .trim();
+    const host = /^[a-z0-9.\-:\[\]]+$/i.test(rawHost) ? rawHost : `127.0.0.1:${config.state.port}`;
     return `${proto}://${host}`;
   }
 
@@ -966,8 +1007,36 @@ export function createAuthService({ config, peerStore = null, now = () => Date.n
     };
   }
 
+  const registerRateBuckets = new Map();
+  const REGISTER_WINDOW_MS = 60 * 1000;
+  const REGISTER_MAX_PER_WINDOW = 20;
+
   async function handleRegister(req, res) {
     try {
+      const ip = String(req?.headers?.["cf-connecting-ip"] || req?.headers?.["x-forwarded-for"] || "")
+        .split(",")[0]
+        .trim() || String(req?.socket?.remoteAddress || "unknown");
+      const nowMs = Date.now();
+      const bucket = registerRateBuckets.get(ip);
+      if (bucket && bucket.resetAt > nowMs && bucket.count >= REGISTER_MAX_PER_WINDOW) {
+        sendJson(res, 429, { error: "slow_down", error_description: "Too many client registrations." });
+        return;
+      }
+      if (registerRateBuckets.size >= 500) {
+        for (const [k, v] of registerRateBuckets) {
+          if (!v || v.resetAt <= nowMs) registerRateBuckets.delete(k);
+        }
+        while (registerRateBuckets.size >= 500) {
+          const oldest = registerRateBuckets.keys().next().value;
+          if (oldest === undefined) break;
+          registerRateBuckets.delete(oldest);
+        }
+      }
+      registerRateBuckets.set(ip, {
+        count: bucket && bucket.resetAt > nowMs ? bucket.count + 1 : 1,
+        resetAt: bucket && bucket.resetAt > nowMs ? bucket.resetAt : nowMs + REGISTER_WINDOW_MS,
+      });
+
       const body = JSON.parse((await readRequestBody(req)) || "{}");
       const rawRedirectUris = Array.isArray(body.redirect_uris) ? body.redirect_uris : [];
       if (rawRedirectUris.length === 0 || rawRedirectUris.some((uri) => typeof uri !== "string" || !uri || uri.trim() !== uri)) {
