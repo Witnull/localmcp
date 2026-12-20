@@ -971,11 +971,26 @@ export function createSystemTools({
           return files;
         };
 
+        const normSlug = (v) => String(v || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+        const stemToken = (t) => {
+          if (t.length >= 6 && t.endsWith("ing")) return t.slice(0, -3);
+          if (t.length >= 5 && t.endsWith("ed")) return t.slice(0, -2);
+          if (t.length >= 5 && t.endsWith("es")) return t.slice(0, -2);
+          if (t.length >= 4 && t.endsWith("s") && !t.endsWith("ss")) return t.slice(0, -1);
+          return t;
+        };
+        const STOPWORDS = new Set([
+          "a", "an", "the", "to", "of", "in", "on", "for", "my", "this", "that",
+          "or", "and", "is", "are", "be", "with", "from", "at", "by", "it", "do",
+        ]);
+
         const requestedSkillName = String(args?.skillName || "").trim();
         if (requestedSkillName) {
-          const match = rawSkills.skills.find(
-            (s) => String(s.name || "").toLowerCase() === requestedSkillName.toLowerCase()
-          );
+          const reqLower = requestedSkillName.toLowerCase();
+          const reqSlug = normSlug(requestedSkillName);
+          const match =
+            rawSkills.skills.find((s) => String(s.name || "").toLowerCase() === reqLower) ||
+            (reqSlug ? rawSkills.skills.find((s) => normSlug(s.name) === reqSlug) : null);
           let requestedSkill;
           if (match && match.path) {
             const dirPath = match.dirPath || path.dirname(match.path);
@@ -1012,21 +1027,78 @@ export function createSystemTools({
 
         const skillQuery = String(args?.skillQuery || "").trim();
         if (skillQuery) {
-          const tokens = skillQuery.toLowerCase().split(/\s+/).filter(Boolean);
-          const matches = rawSkills.skills
-            .filter((s) => {
-              const hay = `${s.name || ""} ${s.description || ""} ${s.sourceLabel || ""}`.toLowerCase();
-              return tokens.every((tok) => hay.includes(tok));
-            })
-            .slice(0, 25)
-            .map((s) => ({
-              name: s.name,
-              description: s.description || "",
-              path: s.path,
-              dirPath: s.dirPath || path.dirname(s.path || ""),
-              sourceLabel: s.sourceLabel || "",
-              pinned: Boolean(s.pinned),
-            }));
+          const rawTokens = skillQuery.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+          const filteredTokens = rawTokens.filter((t) => !STOPWORDS.has(t));
+          const tokens = filteredTokens.length > 0 ? filteredTokens : rawTokens;
+          const qSlug = normSlug(skillQuery);
+          const totalDocs = rawSkills.skills.length || 1;
+          const docCache = rawSkills.skills.map((s) => {
+            const nameLower = String(s.name || "").toLowerCase();
+            const nameSlug = normSlug(nameLower);
+            const nameParts = nameLower.split(/[^a-z0-9]+/).filter(Boolean);
+            const nameStems = new Set(nameParts.map(stemToken));
+            const descLower = String(s.description || "").toLowerCase();
+            const descWords = new Set(descLower.split(/[^a-z0-9]+/).filter(Boolean));
+            const descStems = new Set(Array.from(descWords, stemToken));
+            const srcLower = String(s.sourceLabel || "").toLowerCase();
+            return { s, nameLower, nameSlug, nameParts, nameStems, descLower, descWords, descStems, srcLower };
+          });
+          const docFreq = new Map();
+          for (const tok of tokens) {
+            const st = stemToken(tok);
+            let df = 0;
+            for (const d of docCache) {
+              if (
+                d.nameParts.includes(tok) ||
+                d.nameStems.has(st) ||
+                d.descWords.has(tok) ||
+                d.descStems.has(st) ||
+                (st.length >= 3 && (d.nameLower.includes(st) || d.descLower.includes(st)))
+              ) {
+                df += 1;
+              }
+            }
+            docFreq.set(tok, df);
+          }
+          const scored = [];
+          for (const d of docCache) {
+            let score = 0;
+            if (qSlug && d.nameSlug === qSlug) score += 30;
+            else if (qSlug.length >= 4 && d.nameSlug.includes(qSlug)) score += 18;
+
+            let matchedCount = 0;
+            for (const tok of tokens) {
+              const st = stemToken(tok);
+              let base = 0;
+              if (d.nameParts.includes(tok) || d.nameStems.has(st)) base = 10;
+              else if (tok.length >= 3 && d.nameLower.includes(tok)) base = 6;
+              else if (d.descWords.has(tok) || d.descStems.has(st)) base = 4.5;
+              else if (st.length >= 3 && d.descLower.includes(st)) base = 2.5;
+              else if (tok.length >= 3 && d.srcLower.includes(tok)) base = 1;
+              if (base > 0) {
+                const idf = Math.log(1 + totalDocs / (1 + (docFreq.get(tok) || 0)));
+                matchedCount += 1;
+                score += base * idf;
+              }
+            }
+            if (matchedCount > 0 && tokens.length > 0) {
+              score += 6 * (matchedCount / tokens.length);
+            }
+            if (score > 0) {
+              if (d.s.pinned) score += 0.5;
+              scored.push({ s: d.s, score });
+            }
+          }
+          scored.sort((a, b) => b.score - a.score || a.s.name.localeCompare(b.s.name));
+          const matches = scored.slice(0, 15).map(({ s, score }) => ({
+            name: s.name,
+            score: Math.round(score * 10) / 10,
+            description: s.description || "",
+            path: s.path,
+            dirPath: s.dirPath || path.dirname(s.path || ""),
+            sourceLabel: s.sourceLabel || "",
+            pinned: Boolean(s.pinned),
+          }));
           const searchPayload = {
             query: skillQuery,
             totalSkills: rawSkills.skills.length,

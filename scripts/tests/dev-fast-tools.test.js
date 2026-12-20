@@ -197,20 +197,21 @@ test("computer_status supports slim skillQuery search, slim skillName read with 
   h.config.state.customSkillDirs = [customRoot];
   try {
     const queryRes = await h.registry.callTool(
-      { params: { name: "computer_status", arguments: { skillQuery: "leakage" } } },
+      { params: { name: "computer_status", arguments: { skillQuery: "check csv missingness" } } },
       h.ctx
     );
     assert.ok(!queryRes.isError);
     assert.equal(queryRes.structuredContent.platform, undefined, "skillQuery should return a slim payload");
-    assert.ok(queryRes.structuredContent.matches.some((m) => m.name === "eda-check"));
+    assert.equal(queryRes.structuredContent.matches[0]?.name, "eda-check");
 
     const readRes = await h.registry.callTool(
-      { params: { name: "computer_status", arguments: { skillName: "eda-check" } } },
+      { params: { name: "computer_status", arguments: { skillName: "edacheck" } } },
       h.ctx
     );
     assert.ok(!readRes.isError);
     assert.equal(readRes.structuredContent.platform, undefined, "skillName should return a slim payload");
     assert.equal(readRes.structuredContent.requestedSkill.found, true);
+    assert.equal(readRes.structuredContent.requestedSkill.name, "eda-check");
     assert.match(readRes.structuredContent.requestedSkill.content.text, /EDA Check/);
     assert.deepEqual(readRes.structuredContent.requestedSkill.bundledFiles, ["scripts/profile.py"]);
 
