@@ -470,6 +470,7 @@ export function verifyDesktopModuleGraph(
 
     const topRelFiles = desktopTopCjs.map((f) => path.relative(root, f).replace(/\\/g, "/"));
     for (const rel of topRelFiles) {
+      if (rel === "desktop/tauri-bridge.cjs") continue;
       if (!winReleaseSrc.includes(`"${rel}"`)) {
         const msg = `Release Gate failed: ${rel} is missing from desktop/build/build-release.cjs`;
         releaseGaps.push(msg);

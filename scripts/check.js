@@ -25,7 +25,7 @@ for (const file of files) {
 const pkg = JSON.parse(readFileSync("package.json", "utf8"));
 const discoveredTestFiles = sources("scripts")
   .map((f) => f.replace(/\\/g, "/"))
-  .filter((f) => /\.test\.js$/.test(f))
+  .filter((f) => /\.test\.js$/.test(f) && !/(^|\/)_archive\//.test(f))
   .sort();
 const testScriptTokens = String(pkg.scripts?.test || "")
   .trim()

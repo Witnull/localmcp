@@ -2052,7 +2052,8 @@ if (IS_ELECTRON_MAIN) {
       setDeviceIconPreset,
       importCustomDeviceIcon,
     } = require("./device-icon.cjs"));
-    ({ buildMacAppMenuKey, buildMacAppMenuTemplate } = require("./mac-menu.cjs"));
+    buildMacAppMenuKey = () => "";
+    buildMacAppMenuTemplate = () => [];
     ({
       applyPreparedFullUpdateLocked,
       cleanupLegacyHotUpdateArtifacts,
@@ -2087,8 +2088,9 @@ if (IS_ELECTRON_MAIN) {
       writeReconnectMarker,
     } = require("./hot-updater.cjs"));
     recordUpdateApplyFailureHook = recordUpdateApplyFailure;
-    ({ createAppIconPng, createMacTrayIconPng } = require("./icon-gen.cjs"));
-    ({ migrateLegacyUserData } = require("./migration.cjs"));
+    createAppIconPng = () => Buffer.alloc(0);
+    createMacTrayIconPng = () => Buffer.alloc(0);
+    migrateLegacyUserData = () => ({ migrated: false, copiedItems: [] });
     ({
       applyChromiumStartupSwitches,
       clearGpuCrashState,
@@ -2098,16 +2100,12 @@ if (IS_ELECTRON_MAIN) {
       reclaimMemoryAfterWindowClosed,
       recordGpuCrash,
     } = require("./perf-profile.cjs"));
-    ({
-      createProtocolRouter,
-      forwardProtocolJoinToBackend,
-      registerProtocolClient,
-    } = require("./protocol-handler.cjs"));
-    ({
-      LOCAL_APP_ORIGIN,
-      registerLocalAppProtocolHandler,
-      registerLocalAppScheme,
-    } = require("./local-protocol.cjs"));
+    createProtocolRouter = () => ({ handleUrl: () => false, flush: () => {} });
+    forwardProtocolJoinToBackend = async () => ({ ok: false });
+    registerProtocolClient = () => false;
+    LOCAL_APP_ORIGIN = "";
+    registerLocalAppProtocolHandler = () => null;
+    registerLocalAppScheme = () => {};
     ({ RuntimeManager } = require("./runtime-manager.cjs"));
     ({
       countActiveAgentTasks,
