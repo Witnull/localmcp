@@ -110,7 +110,6 @@ This fork builds on [ssesweb/local-mcp](https://github.com/ssesweb/local-mcp) (`
 - Single-executable Tauri v2 shell with a Node SSE bridge and clean uninstaller (`--uninstall`, `--uninstall --purge`), replacing Electron/Chromium distribution.
 - Live boot progress overlay, localhost/IPC CSP rules, frameless window drag, OS detection, tunnel toast events, visible Explorer reveal, and hardened lifecycle handling.
 - Bundled `cua-driver` (`v0.73.1`) binaries in the standalone runtime with `LOCALMCP_BIN_DIR` and `PATH` resolution.
-- Separate macOS and Linux Tauri build workflow (`.github/workflows/build-unix.yml`) with thin-LTO config.
 
 ### Curated 17-Tool Suite & Skill System
 - Narrowed the MCP registry to a curated 17-tool suite (`agy-fast` dev tools, `git_status_diff`, and detached `skill_lookup`) to minimize prompt token overhead.
