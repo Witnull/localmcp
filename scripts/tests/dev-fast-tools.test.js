@@ -221,7 +221,8 @@ test("computer_status supports slim skillQuery search, slim skillName read with 
     );
     assert.ok(!fullRes.isError);
     assert.equal(fullRes.structuredContent.platform, "win32");
-    assert.ok(Array.isArray(fullRes.structuredContent.localSkills.skills));
+    assert.ok(Array.isArray(fullRes.structuredContent.localSkills.catalog));
+    assert.equal(fullRes.structuredContent.localSkills.skills, undefined, "default status should not dump all skills");
 
     // Collection-level folder auto-discovers child packs and skips _archive
     const colRoot = await fs.mkdtemp(path.join(os.tmpdir(), "localmcp-col-"));
@@ -236,11 +237,14 @@ test("computer_status supports slim skillQuery search, slim skillName read with 
         h.ctx
       );
       assert.equal(colRes.structuredContent.matches[0]?.name, "alpha-skill");
+      assert.ok(colRes.structuredContent.matches.length <= 5, "skillQuery should return at most top 5");
       const archRes = await h.registry.callTool(
         { params: { name: "computer_status", arguments: { skillName: "old-skill" } } },
         h.ctx
       );
       assert.equal(archRes.structuredContent.requestedSkill.found, false);
+      assert.ok(Array.isArray(archRes.structuredContent.requestedSkill.suggestions));
+      assert.equal(archRes.structuredContent.requestedSkill.availableSkills, undefined, "miss should not dump all skills");
     } finally {
       await fs.rm(colRoot, { recursive: true, force: true });
     }

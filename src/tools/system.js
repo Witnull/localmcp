@@ -984,53 +984,12 @@ export function createSystemTools({
           "or", "and", "is", "are", "be", "with", "from", "at", "by", "it", "do",
         ]);
 
-        const requestedSkillName = String(args?.skillName || "").trim();
-        if (requestedSkillName) {
-          const reqLower = requestedSkillName.toLowerCase();
-          const reqSlug = normSlug(requestedSkillName);
-          const match =
-            rawSkills.skills.find((s) => String(s.name || "").toLowerCase() === reqLower) ||
-            (reqSlug ? rawSkills.skills.find((s) => normSlug(s.name) === reqSlug) : null);
-          let requestedSkill;
-          if (match && match.path) {
-            const dirPath = match.dirPath || path.dirname(match.path);
-            try {
-              const rawContent = readFileSync(match.path, "utf8");
-              requestedSkill = {
-                found: true,
-                name: match.name,
-                description: match.description || "",
-                path: match.path,
-                dirPath,
-                sourceLabel: match.sourceLabel || "",
-                bundledFiles: listBundledFiles(dirPath),
-                content: truncateText(rawContent, 60_000),
-              };
-            } catch (err) {
-              requestedSkill = {
-                found: false,
-                name: match.name,
-                error: err?.message || String(err),
-              };
-            }
-          } else {
-            requestedSkill = {
-              found: false,
-              name: requestedSkillName,
-              totalSkills: rawSkills.skills.length,
-              availableSkills: rawSkills.skills.map((s) => s.name),
-            };
-          }
-          const skillPayload = { requestedSkill };
-          return okResult(JSON.stringify(skillPayload), skillPayload);
-        }
-
-        const skillQuery = String(args?.skillQuery || "").trim();
-        if (skillQuery) {
-          const rawTokens = skillQuery.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+        const rankSkills = (queryText, limit = 5) => {
+          const rawTokens = String(queryText || "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
           const filteredTokens = rawTokens.filter((t) => !STOPWORDS.has(t));
           const tokens = filteredTokens.length > 0 ? filteredTokens : rawTokens;
-          const qSlug = normSlug(skillQuery);
+          if (tokens.length === 0) return [];
+          const qSlug = normSlug(queryText);
           const totalDocs = rawSkills.skills.length || 1;
           const docCache = rawSkills.skills.map((s) => {
             const nameLower = String(s.name || "").toLowerCase();
@@ -1090,15 +1049,62 @@ export function createSystemTools({
             }
           }
           scored.sort((a, b) => b.score - a.score || a.s.name.localeCompare(b.s.name));
-          const matches = scored.slice(0, 15).map(({ s, score }) => ({
-            name: s.name,
-            score: Math.round(score * 10) / 10,
-            description: s.description || "",
-            path: s.path,
-            dirPath: s.dirPath || path.dirname(s.path || ""),
-            sourceLabel: s.sourceLabel || "",
-            pinned: Boolean(s.pinned),
-          }));
+          return scored.slice(0, limit).map(({ s, score }) => {
+            const desc = String(s.description || "").replace(/\s+/g, " ").trim();
+            return {
+              name: s.name,
+              tree: s.sourceLabel || "",
+              score: Math.round(score * 10) / 10,
+              description: desc.length > 140 ? `${desc.slice(0, 137)}...` : desc,
+              ...(s.pinned ? { pinned: true } : {}),
+            };
+          });
+        };
+
+        const requestedSkillName = String(args?.skillName || "").trim();
+        if (requestedSkillName) {
+          const reqLower = requestedSkillName.toLowerCase();
+          const reqSlug = normSlug(requestedSkillName);
+          const match =
+            rawSkills.skills.find((s) => String(s.name || "").toLowerCase() === reqLower) ||
+            (reqSlug ? rawSkills.skills.find((s) => normSlug(s.name) === reqSlug) : null);
+          let requestedSkill;
+          if (match && match.path) {
+            const dirPath = match.dirPath || path.dirname(match.path);
+            try {
+              const rawContent = readFileSync(match.path, "utf8");
+              requestedSkill = {
+                found: true,
+                name: match.name,
+                description: match.description || "",
+                path: match.path,
+                dirPath,
+                sourceLabel: match.sourceLabel || "",
+                bundledFiles: listBundledFiles(dirPath),
+                content: truncateText(rawContent, 60_000),
+              };
+            } catch (err) {
+              requestedSkill = {
+                found: false,
+                name: match.name,
+                error: err?.message || String(err),
+              };
+            }
+          } else {
+            requestedSkill = {
+              found: false,
+              name: requestedSkillName,
+              totalSkills: rawSkills.skills.length,
+              suggestions: rankSkills(requestedSkillName, 5),
+            };
+          }
+          const skillPayload = { requestedSkill };
+          return okResult(JSON.stringify(skillPayload), skillPayload);
+        }
+
+        const skillQuery = String(args?.skillQuery || "").trim();
+        if (skillQuery) {
+          const matches = rankSkills(skillQuery, 5);
           const searchPayload = {
             query: skillQuery,
             totalSkills: rawSkills.skills.length,
@@ -1109,18 +1115,28 @@ export function createSystemTools({
         }
 
         const guide = loadGuideState(config.state.guideFilePath);
+        const catalog = rawSkills.directories
+          .filter((d) => Number(d.skillCount || 0) > 0)
+          .map((d) => {
+            const dirSkills = Array.isArray(d.skills) ? d.skills : [];
+            const modeSkill = dirSkills.find((s) => String(s.name || "").toLowerCase().endsWith("-mode"));
+            return {
+              tree: d.label,
+              skillCount: d.skillCount,
+              ...(modeSkill ? { mode: modeSkill.name } : {}),
+            };
+          });
+        const routersAndModes = rawSkills.skills
+          .filter((s) => {
+            const n = String(s.name || "").toLowerCase();
+            return n === "power-router" || n.endsWith("-mode") || Boolean(s.pinned);
+          })
+          .map((s) => s.name);
         const localSkills = {
-          activeDirectory: rawSkills.activeDirectory,
           totalCount: rawSkills.skills.length,
-          directories: rawSkills.directories.map((d) => ({
-            id: d.id,
-            label: d.label,
-            path: d.path,
-            skillCount: d.skillCount,
-          })),
-          skills: args?.includeSkillDetails
-            ? rawSkills.skills
-            : rawSkills.skills.map((s) => s.name),
+          routersAndModes,
+          catalog,
+          ...(args?.includeSkillDetails ? { skills: rawSkills.skills } : {}),
           mostRecentSkill: rawSkills.mostRecentSkill,
         };
         const mcpRuntime = buildRuntime(authContext);
