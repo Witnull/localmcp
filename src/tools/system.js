@@ -1,6 +1,6 @@
 import { execFile, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -925,12 +925,13 @@ export function createSystemTools({
     {
       name: "computer_status",
       title: "Computer status",
-      description: "Return host status, allowed roots, capabilities, GUIDE rules, and local skills (pass skillName to read a skill's SKILL.md).",
+      description: "Return host status, allowed roots, capabilities, GUIDE, and skills (pass skillQuery to search or skillName to read SKILL.md).",
       inputSchema: {
         type: "object",
         properties: {
           includeSkillDetails: { type: "boolean" },
-          skillName: { type: "string", description: "Optional enabled skill name to read its full SKILL.md instructions." },
+          skillName: { type: "string", description: "Enabled skill name to read its SKILL.md and bundled files." },
+          skillQuery: { type: "string", description: "Keyword filter to search enabled skills by name or description." },
         },
         additionalProperties: false,
       },
@@ -938,7 +939,6 @@ export function createSystemTools({
       _meta: toolMeta("Checking LocalMCP status", "LocalMCP status ready"),
       async handler(args, { authContext }) {
         auth.requireReadAuth(authContext);
-        const guide = loadGuideState(config.state.guideFilePath);
         const rawSkills = discoverLocalSkills({
           primarySkillDir: config.state.primarySkillDir,
           customSkillDirs: config.state.customSkillDirs || [],
@@ -946,13 +946,39 @@ export function createSystemTools({
           pinnedSkills: config.state.pinnedSkills || [],
           useCache: true,
         });
+        const listBundledFiles = (rootDir) => {
+          const files = [];
+          const walk = (dir, relBase, depth) => {
+            if (depth > 2 || files.length >= 40) return;
+            let entries = [];
+            try {
+              entries = readdirSync(dir, { withFileTypes: true });
+            } catch {
+              return;
+            }
+            for (const entry of entries) {
+              if (files.length >= 40) break;
+              if (entry.name.startsWith(".") || entry.name === "node_modules" || entry.name === "__pycache__") continue;
+              const rel = relBase ? `${relBase}/${entry.name}` : entry.name;
+              if (entry.isDirectory()) {
+                walk(path.join(dir, entry.name), rel, depth + 1);
+              } else if (rel.toLowerCase() !== "skill.md") {
+                files.push(rel);
+              }
+            }
+          };
+          if (rootDir) walk(rootDir, "", 0);
+          return files;
+        };
+
         const requestedSkillName = String(args?.skillName || "").trim();
-        let requestedSkill = null;
         if (requestedSkillName) {
           const match = rawSkills.skills.find(
             (s) => String(s.name || "").toLowerCase() === requestedSkillName.toLowerCase()
           );
+          let requestedSkill;
           if (match && match.path) {
+            const dirPath = match.dirPath || path.dirname(match.path);
             try {
               const rawContent = readFileSync(match.path, "utf8");
               requestedSkill = {
@@ -960,8 +986,9 @@ export function createSystemTools({
                 name: match.name,
                 description: match.description || "",
                 path: match.path,
-                dirPath: match.dirPath || path.dirname(match.path),
+                dirPath,
                 sourceLabel: match.sourceLabel || "",
+                bundledFiles: listBundledFiles(dirPath),
                 content: truncateText(rawContent, 60_000),
               };
             } catch (err) {
@@ -975,10 +1002,41 @@ export function createSystemTools({
             requestedSkill = {
               found: false,
               name: requestedSkillName,
+              totalSkills: rawSkills.skills.length,
               availableSkills: rawSkills.skills.map((s) => s.name),
             };
           }
+          const skillPayload = { requestedSkill };
+          return okResult(JSON.stringify(skillPayload), skillPayload);
         }
+
+        const skillQuery = String(args?.skillQuery || "").trim();
+        if (skillQuery) {
+          const tokens = skillQuery.toLowerCase().split(/\s+/).filter(Boolean);
+          const matches = rawSkills.skills
+            .filter((s) => {
+              const hay = `${s.name || ""} ${s.description || ""} ${s.sourceLabel || ""}`.toLowerCase();
+              return tokens.every((tok) => hay.includes(tok));
+            })
+            .slice(0, 25)
+            .map((s) => ({
+              name: s.name,
+              description: s.description || "",
+              path: s.path,
+              dirPath: s.dirPath || path.dirname(s.path || ""),
+              sourceLabel: s.sourceLabel || "",
+              pinned: Boolean(s.pinned),
+            }));
+          const searchPayload = {
+            query: skillQuery,
+            totalSkills: rawSkills.skills.length,
+            matchCount: matches.length,
+            matches,
+          };
+          return okResult(JSON.stringify(searchPayload), searchPayload);
+        }
+
+        const guide = loadGuideState(config.state.guideFilePath);
         const localSkills = {
           activeDirectory: rawSkills.activeDirectory,
           totalCount: rawSkills.skills.length,
@@ -992,7 +1050,6 @@ export function createSystemTools({
             ? rawSkills.skills
             : rawSkills.skills.map((s) => s.name),
           mostRecentSkill: rawSkills.mostRecentSkill,
-          ...(requestedSkill ? { requestedSkill } : {}),
         };
         const mcpRuntime = buildRuntime(authContext);
         const unifiedUpdate = getUnifiedUpdateStatus({ config, agentHub });

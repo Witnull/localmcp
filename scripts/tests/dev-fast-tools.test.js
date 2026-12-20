@@ -182,3 +182,47 @@ test("community milestone popup is permanently disabled", () => {
   assert.equal(state.dismissed, true);
   assert.equal(state.qqGroup, "");
 });
+
+test("computer_status supports slim skillQuery search, slim skillName read with bundledFiles, and full default status", async () => {
+  const customRoot = await fs.mkdtemp(path.join(os.tmpdir(), "localmcp-skills-"));
+  const skillDir = path.join(customRoot, "eda-check");
+  await fs.mkdir(path.join(skillDir, "scripts"), { recursive: true });
+  await fs.writeFile(
+    path.join(skillDir, "SKILL.md"),
+    "---\nname: eda-check\ndescription: \"Profile CSV datasets for leakage and missingness\"\n---\n\n# EDA Check\nRun scripts/profile.py.\n",
+    "utf8"
+  );
+  await fs.writeFile(path.join(skillDir, "scripts", "profile.py"), "print('ok')\n", "utf8");
+  const h = await makeHarness({ roots: [REPO_ROOT, customRoot] });
+  h.config.state.customSkillDirs = [customRoot];
+  try {
+    const queryRes = await h.registry.callTool(
+      { params: { name: "computer_status", arguments: { skillQuery: "leakage" } } },
+      h.ctx
+    );
+    assert.ok(!queryRes.isError);
+    assert.equal(queryRes.structuredContent.platform, undefined, "skillQuery should return a slim payload");
+    assert.ok(queryRes.structuredContent.matches.some((m) => m.name === "eda-check"));
+
+    const readRes = await h.registry.callTool(
+      { params: { name: "computer_status", arguments: { skillName: "eda-check" } } },
+      h.ctx
+    );
+    assert.ok(!readRes.isError);
+    assert.equal(readRes.structuredContent.platform, undefined, "skillName should return a slim payload");
+    assert.equal(readRes.structuredContent.requestedSkill.found, true);
+    assert.match(readRes.structuredContent.requestedSkill.content.text, /EDA Check/);
+    assert.deepEqual(readRes.structuredContent.requestedSkill.bundledFiles, ["scripts/profile.py"]);
+
+    const fullRes = await h.registry.callTool(
+      { params: { name: "computer_status", arguments: {} } },
+      h.ctx
+    );
+    assert.ok(!fullRes.isError);
+    assert.equal(fullRes.structuredContent.platform, "win32");
+    assert.ok(Array.isArray(fullRes.structuredContent.localSkills.skills));
+  } finally {
+    await h.cleanup();
+    await fs.rm(customRoot, { recursive: true, force: true });
+  }
+});

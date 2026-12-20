@@ -589,10 +589,10 @@ function buildWindowsPowerShellRules(locale, shellVersion) {
   const ver = shellVersion || "PowerShell";
   if (docLocale === "en") {
     return [
-      `Active shell is ${ver}; run_shell auto-runs UTF-8 .ps1, no cmd /c or nested powershell -Command.`,
+      `Active shell is ${ver}; run_powershell auto-runs UTF-8 .ps1, no cmd /c or nested powershell -Command.`,
       "Use single-quoted @'...'@ piped to node - / python - or temp files for multiline/quoted code.",
-      "Avoid <<'EOF' heredoc; add .exe for ls/cat/rm/grep conflicts or use shell: \"gitbash\".",
-      "Read powershell-windows Skill on demand for complex scripts or troubleshooting.",
+      "Avoid <<'EOF' heredoc; add .exe for ls/cat/rm/grep conflicts.",
+      "Use run_checks for parallel build/lint/test commands.",
     ];
   }
   if (docLocale === "ja") {
@@ -622,10 +622,10 @@ export function buildDefaultHints(platform = process.platform, localePref = "aut
   const locale = resolveInstructionLocale(localePref);
   const editHint =
     locale === "en"
-      ? "Prefer edit_file or apply_patch over full-file write_file overwrites; find files with search_files(pattern/keywords) via fast index (supports spaces=AND, |=OR; omit path to search across allowed roots; never put filename keywords in query/content; pass content + extensions only to scan file contents; filterDirs:false disables default skips) and read_file offset/limit for large files."
+      ? "Prefer apply_edits over full-file write_file overwrites; find files and symbols with batch_search, read targeted ranges with read_slices, and run build/test commands via run_checks."
       : locale === "ja"
-      ? "既存ファイルの変更には edit_file または apply_patch を優先し、ファイル検索は必ず search_files の pattern/keywords（スペース AND・| OR 対応の高速索引、path 省略時は許可ルート横断、ファイル名検索語を query/content に入れない、本文検索のみ content + extensions を指定、filterDirs: false で既定除外を解除）と read_file (offset/limit) を活用してください。"
-      : "改代码优先用 edit_file 或 apply_patch；找文件务必用 search_files 传 pattern/keywords 走毫秒索引（支持空格多词与 | 或匹配，省略 path 自动跨授权根目录检索；不要把找文件名的词塞进 query/content；仅明确搜文件正文时再传 content 并配合 extensions；传 filterDirs: false 关闭默认目录过滤），读大文件用 read_file 分页。";
+      ? "既存ファイルの変更には apply_edits を優先し、ファイル・シンボル検索は batch_search、対象範囲の読み込みは read_slices、ビルド・テスト実行は run_checks を活用してください。"
+      : "改代码优先用 apply_edits；找文件和符号用 batch_search，按需读片段用 read_slices，跑构建和测试用 run_checks。";
 
   if (isWindowsPowerShellActive(platform, shellInfo)) {
     return [editHint, ...buildWindowsPowerShellRules(locale, shellInfo.shellVersion)];
@@ -901,16 +901,18 @@ export function buildServerInstructions({ config, guideRawOverride, peerGateway 
       const shortDesc = desc.length > 120 ? `${desc.slice(0, 117)}...` : desc;
       return shortDesc ? `- ${s.name}: ${shortDesc}` : `- ${s.name}`;
     });
+    const activeDirs = (skills.directories || []).filter((d) => Number(d.skillCount || 0) > 0);
+    const dirSummary = activeDirs.map((d) => `${d.label} (${d.skillCount})`).join(", ");
     const moreNote =
       skills.skills.length > previewItems.length
-        ? `... (${skills.skills.length - previewItems.length} more skill(s); call computer_status({ includeSkillDetails: true }) to list all)`
+        ? `... (${skills.skills.length - previewItems.length} more skill(s) across ${dirSummary}; call computer_status({ skillQuery: "<keyword>" }) to search all ${skills.skills.length} skills)`
         : "";
     lines.push(
       "",
-      `Local skills (${skills.skills.length} available — proactively check these before acting whenever a task matches):`,
+      `Local skills (${skills.skills.length} available${dirSummary ? ` in ${dirSummary}` : ""} — check matching skills proactively before acting):`,
       ...skillLines,
       ...(moreNote ? [moreNote] : []),
-      `To load and follow a matching skill, call computer_status({ skillName: "<name>" }) (or read its SKILL.md via read_slices) and apply its instructions.`
+      `To search skills call computer_status({ skillQuery: "<keyword>" }). To load a skill's SKILL.md and bundled scripts call computer_status({ skillName: "<name>" }).`
     );
   }
 

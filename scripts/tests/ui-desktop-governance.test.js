@@ -326,8 +326,8 @@ test("auto-localized skills (zh/en/ja), session.env auto-discovery, and cross-pl
   const { autoSyncMesh, uninstallMesh } = await import("../../src/core/mesh.js");
   const { buildDefaultHints } = await import("../../src/core/context-discovery.js");
 
-  assert.ok(buildDefaultHints("win32", "zh")[0].includes("edit_file"));
-  assert.ok(buildDefaultHints("darwin", "en")[0].includes("Prefer edit_file"));
+  assert.ok(buildDefaultHints("win32", "zh")[0].includes("apply_edits"));
+  assert.ok(buildDefaultHints("darwin", "en")[0].includes("Prefer apply_edits"));
   assert.ok(buildDefaultHints("darwin", "ja")[0].includes("を優先し"));
 
   autoSyncMesh("", home, new Set(["codex"]), "zh");

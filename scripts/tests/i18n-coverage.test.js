@@ -266,7 +266,7 @@ test("9-locale copy, catalogs, skill packs, SSR pages, Android resources, and no
   assert.match(buildMeshSkillFiles("pt")["SKILL.md"], /Conector MCP local dinâmico/);
   assert.match(getAcpInstallHint("omp", "de"), /^Install /);
   assert.match(getAcpInstallHint("omp", "zh-Hant"), /^請先安裝/);
-  assert.match(buildDefaultHints("win32", "es").join(" "), /Prefer edit_file/);
+  assert.match(buildDefaultHints("win32", "es").join(" "), /Prefer apply_edits/);
   assert.equal(parseCliOptions(["--lang", "zh-Hant"]).lang, "zh");
   assert.equal(parseCliOptions(["--lang", "es"]).lang, "en");
   assert.equal(parseCliOptions([], { LANG: "de_DE.UTF-8" }).lang, "en");
