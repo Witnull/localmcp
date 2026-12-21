@@ -489,6 +489,45 @@ test("server enforces strict CORS, origin, secret-key query scoping, malformed U
   });
   assert.equal(embedLogin.statusCode, 200);
 
+  // 7d. Firefox same-origin form POST with Origin: null + Sec-Fetch-Site: same-origin succeeds on /oauth/authorize and /api/ui/login,
+  // while cross-site Origin: null remains blocked.
+  const firefoxOauthPost = await rawHttpRequest({
+    port,
+    method: "POST",
+    reqPath: "/oauth/authorize",
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+      origin: "null",
+      "sec-fetch-site": "same-origin",
+    },
+    body: "client_id=missing&redirect_uri=https://example.com/cb",
+  });
+  assert.notEqual(firefoxOauthPost.statusCode, 403, "same-origin Firefox form POST to /oauth/authorize must not fail origin check");
+  const crossSiteNullOauthPost = await rawHttpRequest({
+    port,
+    method: "POST",
+    reqPath: "/oauth/authorize",
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+      origin: "null",
+      "sec-fetch-site": "cross-site",
+    },
+    body: "client_id=missing&redirect_uri=https://example.com/cb",
+  });
+  assert.equal(crossSiteNullOauthPost.statusCode, 403);
+  const firefoxUiLogin = await rawHttpRequest({
+    port,
+    method: "POST",
+    reqPath: "/api/ui/login",
+    headers: {
+      "content-type": "application/json",
+      origin: "null",
+      "sec-fetch-site": "same-origin",
+    },
+    body: JSON.stringify({ key: secretKey }),
+  });
+  assert.equal(firefoxUiLogin.statusCode, 200);
+
   // 8. Spoofed X-Forwarded-Host + Origin cannot bypass same-origin mutation check when PUBLIC_MCP_URL is configured
   const spoofedPost = await rawHttpRequest({
     port,

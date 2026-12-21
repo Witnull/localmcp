@@ -1334,6 +1334,13 @@ export function createUiRouter({
     if (isLogin && req.headers.origin !== undefined && isAllowedOriginUrl(req.headers.origin, req)) {
       return true;
     }
+    if (
+      isLogin &&
+      String(req.headers.origin || "").trim().toLowerCase() === "null" &&
+      String(req.headers["sec-fetch-site"] || "").trim().toLowerCase() === "same-origin"
+    ) {
+      return true;
+    }
     if (isTrustedMobileOriginHeader(req)) {
       if (isLogin || isLogout) return true;
       // Allow trusted mobile/Tauri WebView origin unless attempting cookie-only state mutation.

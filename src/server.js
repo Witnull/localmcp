@@ -656,6 +656,11 @@ async function route(req, res) {
         url.pathname.startsWith("/api/peers/") ||
         url.pathname.startsWith("/api/share/");
       const isPreviewRoute = url.pathname.startsWith("/p/") || url.pathname.startsWith("/r/");
+      const secFetchSite = String(req.headers["sec-fetch-site"] || "").trim().toLowerCase();
+      const isSameOriginNullOauthPost =
+        originVal === "null" &&
+        secFetchSite === "same-origin" &&
+        url.pathname === "/oauth/authorize";
       const isAuthedMcpRoute =
         url.pathname === mcpPath &&
         originVal !== "null" &&
@@ -666,6 +671,7 @@ async function route(req, res) {
       if (
         !isUiRoute &&
         !isPreviewRoute &&
+        !isSameOriginNullOauthPost &&
         (originVal === "null" || (!isAuthedMcpRoute && !isOauthDiscoveryRoute && /^https?:\/\//i.test(originVal))) &&
         !allowedOrigins.includes(originVal)
       ) {
