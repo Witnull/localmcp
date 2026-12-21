@@ -46,6 +46,9 @@ export const UI_SESSION_TOKEN_PREFIX = "lmcp_ui_v3.";
 export const TRUSTED_MOBILE_ORIGINS = Object.freeze([
   "https://appassets.androidplatform.net",
   "http://appassets.androidplatform.net",
+  "http://tauri.localhost",
+  "https://tauri.localhost",
+  "tauri://localhost",
 ]);
 
 export function isTrustedMobileOrigin(rawOrigin) {

@@ -609,10 +609,25 @@ async function route(req, res) {
       return sendNotFoundJson(res);
     }
   } else {
+    const originVal = String(req.headers.origin || "").trim().toLowerCase();
+    const allowedOrigins = ["127.0.0.1", "localhost", "[::1]"].map(
+      (h) => `http://${port === 80 ? h : `${h}:${port}`}`
+    );
+    if (config.state.publicMcpUrl) {
+      try {
+        allowedOrigins.push(new URL(config.state.publicMcpUrl).origin.toLowerCase());
+      } catch {}
+    }
+    const isSameOriginLoginInEmbed =
+      req.method === "POST" &&
+      url.pathname === "/api/ui/login" &&
+      originVal &&
+      allowedOrigins.includes(originVal);
     const isMobileUiCrossOriginRequest =
       (url.pathname.startsWith("/api/ui/") || url.pathname.startsWith("/api/mobile/")) &&
       (req.method === "OPTIONS" ||
         isTrustedMobileOrigin(req.headers.origin) ||
+        isSameOriginLoginInEmbed ||
         hasVerifiedUiOrPeerBearer(req, url));
     const isAuthedDesktopEmbedUi = isEmbeddableUiOrAssetPath(url.pathname) && hasVerifiedOwnerUiBearer(req);
     if (
@@ -641,16 +656,19 @@ async function route(req, res) {
         url.pathname.startsWith("/api/peers/") ||
         url.pathname.startsWith("/api/share/");
       const isPreviewRoute = url.pathname.startsWith("/p/") || url.pathname.startsWith("/r/");
-      const originVal = String(req.headers.origin).trim().toLowerCase();
-      const allowed = ["127.0.0.1", "localhost", "[::1]"].map(
-        (h) => `http://${port === 80 ? h : `${h}:${port}`}`
-      );
-      if (config.state.publicMcpUrl) {
-        try {
-          allowed.push(new URL(config.state.publicMcpUrl).origin.toLowerCase());
-        } catch {}
-      }
-      if (!isUiRoute && !isPreviewRoute && (originVal === "null" || /^https?:\/\//i.test(originVal)) && !allowed.includes(originVal)) {
+      const isAuthedMcpRoute =
+        url.pathname === mcpPath &&
+        originVal !== "null" &&
+        (auth.hasValidSecretKey(req, url) || Boolean(auth.extractBearerToken?.(req) && auth.authenticate(req, url)));
+      const isOauthDiscoveryRoute =
+        url.pathname.startsWith("/oauth/") ||
+        url.pathname.startsWith("/.well-known/");
+      if (
+        !isUiRoute &&
+        !isPreviewRoute &&
+        (originVal === "null" || (!isAuthedMcpRoute && !isOauthDiscoveryRoute && /^https?:\/\//i.test(originVal))) &&
+        !allowedOrigins.includes(originVal)
+      ) {
         return sendJson(res, 403, { error: "Invalid origin" });
       }
     }

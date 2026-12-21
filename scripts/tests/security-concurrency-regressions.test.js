@@ -453,6 +453,42 @@ test("server enforces strict CORS, origin, secret-key query scoping, malformed U
   assert.equal(mcpQueryKey.statusCode, 200);
   assert.equal(mcpQueryKey.headers["access-control-allow-origin"], "*");
 
+  // 7b. Web MCP clients with https:// Origin connect cleanly to /mcp?secret-key=... in tunnel mode
+  const webClientMcp = await rawHttpRequest({
+    port,
+    method: "POST",
+    reqPath: `/mcp?secret-key=${encodeURIComponent(secretKey)}`,
+    headers: { "content-type": "application/json", accept: "application/json", origin: "https://claude.ai" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "ping" }),
+  });
+  assert.equal(webClientMcp.statusCode, 200);
+
+  // 7c. Tauri WebView and embedded same-origin iframe can POST /api/ui/login with valid key
+  const tauriLogin = await rawHttpRequest({
+    port,
+    method: "POST",
+    reqPath: "/api/ui/login",
+    headers: {
+      "content-type": "application/json",
+      origin: "http://tauri.localhost",
+      "sec-fetch-site": "cross-site",
+    },
+    body: JSON.stringify({ key: secretKey }),
+  });
+  assert.equal(tauriLogin.statusCode, 200);
+  const embedLogin = await rawHttpRequest({
+    port,
+    method: "POST",
+    reqPath: "/api/ui/login",
+    headers: {
+      "content-type": "application/json",
+      origin: `http://127.0.0.1:${port}`,
+      "sec-fetch-site": "cross-site",
+    },
+    body: JSON.stringify({ key: secretKey }),
+  });
+  assert.equal(embedLogin.statusCode, 200);
+
   // 8. Spoofed X-Forwarded-Host + Origin cannot bypass same-origin mutation check when PUBLIC_MCP_URL is configured
   const spoofedPost = await rawHttpRequest({
     port,

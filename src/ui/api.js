@@ -1331,9 +1331,12 @@ export function createUiRouter({
     if (authState?.authenticated && authState.isBearerLike) {
       return true;
     }
+    if (isLogin && req.headers.origin !== undefined && isAllowedOriginUrl(req.headers.origin, req)) {
+      return true;
+    }
     if (isTrustedMobileOriginHeader(req)) {
       if (isLogin || isLogout) return true;
-      // Allow trusted Android WebViewAssetLoader origin unless attempting cookie-only state mutation.
+      // Allow trusted mobile/Tauri WebView origin unless attempting cookie-only state mutation.
       if (!authState || authState.via !== "cookie") return true;
     }
     return false;
